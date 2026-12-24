@@ -51,7 +51,8 @@
       <div id="banner" hidden></div>
 
       <div id="workspace">
-        <div id="canvas" class="canvas dots" tabindex="-1" hidden>
+        <div id="canvas" class="canvas dots" tabindex="0" role="application" aria-label="Diagram canvas. Tab and Shift+Tab select shapes, Enter edits, arrows move, Delete removes, ? lists every key." aria-describedby="announce" hidden>
+          <div id="announce" class="sr-only" aria-live="polite"></div>
           <svg id="svg" xmlns="http://www.w3.org/2000/svg">
             <style id="diagram-css"></style>
             <g id="viewport"><g id="scene"></g><g id="overlay"></g></g>

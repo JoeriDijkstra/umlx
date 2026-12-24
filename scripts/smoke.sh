@@ -10,10 +10,13 @@ set -euo pipefail
 bin="${1:?usage: scripts/smoke.sh BINARY VERSION}"
 version="${2:?usage: scripts/smoke.sh BINARY VERSION}"
 work="$(mktemp -d)"
-port=4917
 server=""
 cleanup() {
-  [ -n "$server" ] && kill "$server" 2>/dev/null || true
+  if [ -n "$server" ]; then
+    # The binary starts the Erlang VM as a child: stop that too.
+    command -v pkill > /dev/null && pkill -TERM -P "$server" 2>/dev/null
+    kill "$server" 2>/dev/null || true
+  fi
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -45,6 +48,9 @@ if "$bin" --help 2>&1 | grep -q "umlx export"; then
 fi
 
 step "serve"
+# A port nothing answers on yet, so an old server can't stand in for this one.
+port=$((20000 + RANDOM % 20000))
+while curl -s -o /dev/null "http://127.0.0.1:$port/"; do port=$((port + 1)); done
 "$bin" serve "$work/diagrams" --no-open --port "$port" > "$work/serve.log" 2>&1 &
 server=$!
 # The first start unpacks the runtime, which can take a while on a cold machine.

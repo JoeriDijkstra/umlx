@@ -51,7 +51,8 @@ jobs:
   # The editor in real browsers (test/e2e): Chromium, Firefox and WebKit (Safari's engine).
   e2e:
     name: Editor in ${{ matrix.browser }}
-    runs-on: ubuntu-latest
+    # Playwright 1.60 doesn't support Ubuntu 26.04 (ubuntu-latest) yet.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:

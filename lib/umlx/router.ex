@@ -37,6 +37,41 @@ defmodule Umlx.Router do
     |> send_file(200, Path.join(:code.priv_dir(:umlx), "static/index.html"))
   end
 
+  # A diagram drawn for `umlx export` (Umlx.Export): the page posts the SVG or PNG back
+  # to /render/:token, where the export waits for it.
+  get "/render" do
+    q = conn.query_params
+
+    case Diagrams.read(q["path"]) do
+      {:ok, %{doc: doc}} ->
+        opts = %{
+          format: if(q["format"] == "png", do: "png", else: "svg"),
+          scale: parse_scale(q["scale"]),
+          transparent: q["transparent"] == "1",
+          token: to_string(q["token"])
+        }
+
+        html = """
+        <!DOCTYPE html>
+        <html><head><meta charset="utf-8"><title>umlx</title>
+        <script type="application/json" id="doc">#{Jason.encode!(doc, escape: :html_safe)}</script>
+        <script type="application/json" id="opts">#{Jason.encode!(opts, escape: :html_safe)}</script>
+        <script type="module" src="/assets/js/render-page.js"></script>
+        </head><body></body></html>
+        """
+
+        conn |> put_resp_content_type("text/html") |> send_resp(200, html)
+
+      {:error, reason} ->
+        error(conn, reason)
+    end
+  end
+
+  post "/render/:token" do
+    Umlx.Export.deliver(token, conn.body_params)
+    send_resp(conn, 204, "")
+  end
+
   get "/ws" do
     conn
     |> WebSockAdapter.upgrade(Umlx.Socket, nil, timeout: :infinity)
@@ -193,6 +228,13 @@ defmodule Umlx.Router do
       end
 
     json(conn, status, %{error: message})
+  end
+
+  defp parse_scale(s) do
+    case Float.parse(to_string(s)) do
+      {f, _} when f > 0 and f <= 8 -> f
+      _ -> 2
+    end
   end
 
   @local ~w(localhost 127.0.0.1 [::1] ::1)

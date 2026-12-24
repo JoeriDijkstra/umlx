@@ -303,7 +303,15 @@ function messageRoute(e, boxes) {
 }
 
 // The whole diagram. `sel`: the selected ids; `exporting`: no editing furniture.
-export function renderScene(doc, L, {sel = new Set(), exporting = false} = {}) {
+export function renderScene(doc, L, opts = {}) {
+  return sceneLayers(doc, L, opts)
+    .map(({cls, items}) => `<g class="${cls}">${items.map(i => i[1]).join("")}</g>`)
+    .join("")
+}
+
+// The scene as layers of keyed parts, one element each, so the editor can replace only
+// the parts that changed (a big diagram's whole scene is slow to replace on every frame).
+export function sceneLayers(doc, L, {sel = new Set(), exporting = false} = {}) {
   const frames = []
   const nodes = []
   const order = [...doc.nodes].sort((a, b) => {
@@ -318,32 +326,36 @@ export function renderScene(doc, L, {sel = new Set(), exporting = false} = {}) {
     return 0
   })
   const seq = doc.type === "sequence"
-  let lifelines = ""
-  let grips = ""
+  const lifelines = []
+  const grips = []
 
   for (const n of order) {
     const b = L.boxes.get(n.id)
     const cls = `node k-${n.kind}${isFrame(n) ? " is-frame" : ""}${sel.has(n.id) ? " sel" : ""}`
     const ports = exporting || seq || !NODE_KINDS[n.kind] ? "" : portsOf(n, b)
     const g = `<g class="${cls}" data-node="${esc(n.id)}" transform="translate(${r(b.x)},${r(b.y)})">${nodeShape(n, b)}${ports}</g>`
-    if (!exporting) grips += `<g class="grip${sel.has(n.id) ? " sel" : ""}" data-node="${esc(n.id)}" transform="translate(${r(b.x)},${r(b.y)})">${GRIP}</g>`
-    ;(isFrame(n) ? frames : nodes).push(g)
+    if (!exporting) grips.push([n.id, `<g class="grip${sel.has(n.id) ? " sel" : ""}" data-node="${esc(n.id)}" transform="translate(${r(b.x)},${r(b.y)})">${GRIP}</g>`])
+    ;(isFrame(n) ? frames : nodes).push([n.id, g])
     if (seq && n.kind === "lifeline") {
       const x = r(lifelineX(b))
-      lifelines += `<line class="line lifeline-line" x1="${x}" x2="${x}" y1="${r(b.y + b.h)}" y2="${r(L.seq.bottom)}"/>`
-      if (!exporting) {
-        lifelines += `<rect class="lifeline-hit" data-lifeline="${esc(n.id)}" x="${x - 9}" y="${r(b.y + b.h)}" width="18" height="${r(L.seq.bottom - b.y - b.h)}"/>`
-      }
+      const hit = exporting
+        ? ""
+        : `<rect class="lifeline-hit" data-lifeline="${esc(n.id)}" x="${x - 9}" y="${r(b.y + b.h)}" width="18" height="${r(L.seq.bottom - b.y - b.h)}"/>`
+      lifelines.push([n.id, `<g><line class="line lifeline-line" x1="${x}" x2="${x}" y1="${r(b.y + b.h)}" y2="${r(L.seq.bottom)}"/>${hit}</g>`])
     }
   }
 
   const edges = doc.edges
     .filter(e => L.routes.has(e.id))
-    .map(e => edgeMarkup(e, L.routes.get(e.id), sel.has(e.id) ? "sel" : "", exporting))
+    .map(e => [e.id, edgeMarkup(e, L.routes.get(e.id), sel.has(e.id) ? "sel" : "", exporting)])
 
-  return seq
-    ? `<g class="layer-lifelines">${lifelines}</g><g class="layer-frames">${frames.join("")}</g><g class="layer-nodes">${nodes.join("")}</g><g class="layer-edges">${edges.join("")}</g><g class="layer-grips">${grips}</g>`
-    : `<g class="layer-frames">${frames.join("")}</g><g class="layer-nodes">${nodes.join("")}</g><g class="layer-edges">${edges.join("")}</g><g class="layer-grips">${grips}</g>`
+  const layers = [
+    {cls: "layer-frames", items: frames},
+    {cls: "layer-nodes", items: nodes},
+    {cls: "layer-edges", items: edges},
+    {cls: "layer-grips", items: grips},
+  ]
+  return seq ? [{cls: "layer-lifelines", items: lifelines}, ...layers] : layers
 }
 
 // The four connection points of a node, shown on hover: drag one to another node.

@@ -33,6 +33,15 @@ and complete their fields as you type. You can get it from:
 | `http://localhost:4848/schema.json` | served by `umlx serve` |
 | `umlx schema` | printed |
 
+### Stability
+
+Version 1 of the format (`"version": 1`, `schema/v1.json`) is stable from umlx 1.0 on.
+Within it, changes are only additions: new optional keys, node kinds or connector kinds.
+A file that is valid today stays valid and opens the same in every later 1.x.
+
+A change that could break a file would be version 2, with its own schema (`v2.json`).
+umlx would then still read version 1 files and convert them when it saves.
+
 ## The diagram
 
 | Key | | |

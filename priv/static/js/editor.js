@@ -9,7 +9,7 @@
 
 import {EDGE_KINDS, FREE_KINDS, GRID, LINE, NODE_KINDS, TYPES, boxOf, isFrame, newNode, normalize, sizeOf, snap, typeOf, uid} from "./model.js"
 import {contains, intersects, r, route, simplify} from "./geometry.js"
-import {DIAGRAM_CSS, esc, kindPreview, layout, lifelineX, renderScene} from "./render.js"
+import {DIAGRAM_CSS, esc, kindPreview, layout, lifelineX, sceneLayers} from "./render.js"
 import {icon} from "./icons.js"
 import {listKind, parse} from "./entries.js"
 
@@ -166,6 +166,55 @@ export class Editor {
 
   emitSelection() {
     this.cb.onselect?.([...this.sel])
+    this.announce()
+  }
+
+  // What is selected, for screen readers (#announce is a live region).
+  announce() {
+    const el = document.getElementById("announce")
+    if (!el || !this.doc) return
+    const ids = [...this.sel]
+    const n = ids.length === 1 && this.node(ids[0])
+    const e = ids.length === 1 && this.edge(ids[0])
+    el.textContent = n
+      ? `${NODE_KINDS[n.kind].label}${n.name ? ` ${n.name}` : ""} selected`
+      : e
+        ? `${EDGE_KINDS[e.kind]?.label || "Connector"} from ${this.node(e.from)?.name || "?"} to ${this.node(e.to)?.name || "?"} selected`
+        : ids.length
+          ? `${ids.length} selected`
+          : ""
+  }
+
+  // Tab and Shift+Tab: the next or previous shape, in reading order. False at either
+  // end, so the focus can leave the canvas.
+  tabTo(back) {
+    const order = [...this.doc.nodes]
+      .map(n => ({n, b: this.L.boxes.get(n.id)}))
+      .filter(x => x.b)
+      .sort((a, b) => a.b.y - b.b.y || a.b.x - b.b.x)
+      .map(x => x.n.id)
+    if (!order.length) return false
+    const at = this.sel.size === 1 ? order.indexOf([...this.sel][0]) : -1
+    const next = at === -1 ? (back ? order.length - 1 : 0) : at + (back ? -1 : 1)
+    if (next < 0 || next >= order.length) return false
+    this.select([order[next]])
+    this.reveal(order[next])
+    return true
+  }
+
+  // Pans so the shape is in view, if it isn't.
+  reveal(id) {
+    const b = this.L.boxes.get(id)
+    if (!b) return
+    const {k} = this.view
+    const W = this.root.clientWidth
+    const H = this.root.clientHeight
+    const x = b.x * k + this.view.x
+    const y = b.y * k + this.view.y
+    if (x >= 40 && y >= 40 && x + b.w * k <= W - 40 && y + b.h * k <= H - 40) return
+    this.view.x = W / 2 - (b.x + b.w / 2) * k
+    this.view.y = H / 2 - (b.y + b.h / 2) * k
+    this.applyView()
   }
 
   select(ids, add = false) {
@@ -193,10 +242,44 @@ export class Editor {
   draw() {
     if (!this.doc) return
     this.L = layout(this.doc)
-    this.scene.innerHTML = renderScene(this.doc, this.L, {sel: this.sel})
+    this.patchScene()
+    if (this.editing) this.hideEdited()
     this.drawOverlay()
     this.drawMinimap()
     this.root.querySelector("#canvas-empty").hidden = this.doc.nodes.length > 0
+  }
+
+  // Draws the scene, replacing only the parts whose markup changed since the last time:
+  // dragging one shape in a big diagram then touches a few elements, not thousands.
+  // `this.touched` names shapes changed in place (a name hidden while it's edited), which
+  // are drawn again whatever their markup.
+  patchScene() {
+    const layers = sceneLayers(this.doc, this.L, {sel: this.sel})
+    const prev = this.drawn
+    const touched = this.touched || new Set()
+    this.touched = new Set()
+    const same = prev && prev.length === layers.length && prev.every((l, i) => l.cls === layers[i].cls && l.el.parentNode === this.scene)
+    if (!same) {
+      this.scene.innerHTML = layers.map(({cls, items}) => `<g class="${cls}">${items.map(i => i[1]).join("")}</g>`).join("")
+      this.drawn = layers.map(({cls, items}, i) => ({cls, items, el: this.scene.children[i]}))
+      return
+    }
+    const scratch = (this.scratch ||= document.createElementNS("http://www.w3.org/2000/svg", "g"))
+    layers.forEach(({items}, li) => {
+      const old = prev[li]
+      const el = old.el
+      const kids = el.children
+      const inPlace = old.items.length === items.length && kids.length === items.length && items.every((it, i) => it[0] === old.items[i][0])
+      if (!inPlace) el.innerHTML = items.map(i => i[1]).join("")
+      else
+        items.forEach(([key, html], i) => {
+          if (html === old.items[i][1] && !touched.has(key)) return
+          scratch.innerHTML = html
+          const fresh = scratch.firstElementChild
+          if (fresh) el.replaceChild(fresh, kids[i])
+        })
+      old.items = items
+    })
   }
 
   applyView() {
@@ -420,7 +503,7 @@ export class Editor {
           if (this.doc.type === "sequence" ? pts.some(p => intersects(box, {x: p.x, y: p.y, w: 1, h: 1})) : ids.has(ed.from) && ids.has(ed.to)) ids.add(ed.id)
         }
         this.sel = ids
-        this.scene.innerHTML = renderScene(this.doc, this.L, {sel: this.sel})
+        this.patchScene()
         this.drawOverlay(`<rect class="marquee" x="${r(box.x)}" y="${r(box.y)}" width="${r(box.w)}" height="${r(box.h)}" vector-effect="non-scaling-stroke"/>`)
       },
       () => {
@@ -1220,6 +1303,7 @@ export class Editor {
     const want = new Set(String(this.node(ed.id)?.name ?? "").split("\n"))
     const nodeEl = this.scene.querySelector(`[data-node="${CSS.escape(ed.id)}"]`)
     for (const t of nodeEl?.querySelectorAll("text") || []) if (want.has(t.textContent)) t.style.visibility = "hidden"
+    ;(this.touched ||= new Set()).add(ed.id)
   }
 
   // Where the lines of `text` are drawn inside `area`, a little larger; null if not found.
@@ -1319,6 +1403,7 @@ export class Editor {
     if (k === "Delete" || k === "Backspace") return e.preventDefault(), this.deleteSelection()
     if (k === "Escape") return this.select([])
     if (k === "Enter" || k === "F2") return e.preventDefault(), this.editSelected()
+    if (k === "Tab" && this.root.contains(document.activeElement) && this.tabTo(e.shiftKey)) return e.preventDefault()
     if (k === "+" || k === "=") return this.zoom("in")
     if (k === "-" || k === "_") return this.zoom("out")
     if (k === "0") return this.zoom("reset")

@@ -152,3 +152,19 @@ test("Ctrl+K finds and opens a diagram", async ({page, browserName}) => {
   await expect(page).not.toHaveURL(new RegExp(encodeURIComponent(other)))
   await expect(page.locator('.node[data-node="c2"]')).toBeVisible()
 })
+
+test("Tab moves the selection between shapes, and it is announced", async ({page, browserName}) => {
+  await openExample(page, "class", browserName)
+  await page.locator("#canvas").focus()
+  await page.keyboard.press("Tab")
+  await expect(page.locator(".node.sel")).toHaveCount(1)
+  const first = await page.locator(".node.sel").getAttribute("data-node")
+  await expect(page.locator("#announce")).toContainText("selected")
+  await page.keyboard.press("Tab")
+  await expect(page.locator(".node.sel")).not.toHaveAttribute("data-node", first)
+  await page.keyboard.press("Shift+Tab")
+  await expect(page.locator(".node.sel")).toHaveAttribute("data-node", first)
+  // Enter edits the selected shape.
+  await page.keyboard.press("Enter")
+  await expect(editor(page)).toBeVisible()
+})

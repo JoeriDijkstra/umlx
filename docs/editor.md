@@ -103,7 +103,7 @@ On a Mac, use ⌘ for Ctrl. `?` shows this list in the editor.
 | Editing | |
 |---|---|
 | Enter | Edit text |
-| Tab | Next compartment |
+| Tab, Shift+Tab | Select the next or previous shape, in reading order (while editing text: the next part) |
 | Enter | In a line of a list: a new line below; in an empty one: done |
 | Shift+Enter | A new line in a name or a note (Enter finishes) |
 | Esc | Cancel, deselect |

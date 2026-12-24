@@ -6,6 +6,7 @@
 | `umlx new` | Make a diagram, step by step |
 | `umlx new NAME [options]` | Make a diagram directly |
 | `umlx list [DIR]` | List the diagrams in `DIR` |
+| `umlx export FILE... [options]` | Save diagrams as SVG or PNG images |
 | `umlx schema` | Print the [JSON Schema](file-format.md) of `.uml.json` files |
 | `umlx help` | Show help |
 | `umlx --version` | Show the version |
@@ -55,6 +56,33 @@ umlx list docs/diagrams
 ```
 
 Prints each diagram's path, type and name.
+
+## export
+
+```sh
+umlx export docs/diagrams/orders.uml.json            # docs/diagrams/orders.svg
+umlx export docs/diagrams/*.uml.json -o docs/images   # one SVG each, in docs/images
+umlx export orders.uml.json -o orders.png --scale 3   # a PNG, three pixels per point
+```
+
+Draws diagrams the way the editor's **Export** does, without opening the editor: for a
+README, a wiki, or a CI step that keeps images next to their `.uml.json` files.
+
+| Option | |
+|---|---|
+| `-o`, `--output PATH` | The image. Default: beside the diagram, named after it. With several diagrams, a folder |
+| `-f`, `--format FMT` | `svg` (default) or `png`. An `-o` ending in `.png` or `.svg` decides it too |
+| `--scale N` | PNG pixels per point (default 2) |
+| `--transparent` | PNG without the white background |
+
+Export draws with a Chromium-family browser that is already installed (Chrome,
+Chromium, Edge or Brave), headless, in the background. Set `UMLX_BROWSER` to the path of
+another, or of one umlx doesn't find by itself. GitHub's hosted runners have Chrome, so
+this works in GitHub Actions as it is:
+
+```yaml
+- run: umlx export docs/diagrams/*.uml.json -o docs/images
+```
 
 ## schema
 

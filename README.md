@@ -18,11 +18,12 @@ One binary, no accounts, no database.
 |---|---|
 | Homebrew (macOS, Linux) | `brew install JoeriDijkstra/tools/umlx` |
 | Install script (macOS, Linux) | `curl -fsSL https://raw.githubusercontent.com/JoeriDijkstra/umlx/main/install.sh \| sh` |
-| By hand (also Windows) | Download from [Releases](https://github.com/JoeriDijkstra/umlx/releases/latest) and put `umlx` on your `PATH` |
+| Install script (Windows, PowerShell) | `irm https://raw.githubusercontent.com/JoeriDijkstra/umlx/main/install.ps1 \| iex` |
+| By hand | Download from [Releases](https://github.com/JoeriDijkstra/umlx/releases/latest) and put `umlx` on your `PATH` |
 
-The install script checks the download against the release's checksums and installs to
-`~/.local/bin`; see [Installing](docs/installing.md) for its options and for building from
-source.
+The install scripts check the download against the release's checksums and install to
+`~/.local/bin` (Windows: `%LOCALAPPDATA%\Programs\umlx`); see
+[Installing](docs/installing.md) for their options and for building from source.
 
 ## Use
 
@@ -30,6 +31,7 @@ source.
 umlx serve docs/diagrams     # open the editor for a folder (default: the current one)
 umlx new                     # make a diagram, step by step
 umlx list                    # what's here
+umlx export orders.uml.json  # save it as orders.svg (or -o orders.png)
 ```
 
 The editor opens in your browser. Drag shapes from the dock, drag the dots on a shape to

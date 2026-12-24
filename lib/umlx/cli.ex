@@ -14,6 +14,7 @@ defmodule Umlx.CLI do
     umlx new                       Create a diagram with a step-by-step wizard
     umlx new NAME [options]        Create a diagram file directly
     umlx list [DIR]                List the diagrams in DIR
+    umlx export FILE... [options]  Save diagrams as SVG or PNG images
     umlx schema                    Print the JSON Schema of the .uml.json files
     umlx help | --version
 
@@ -28,19 +29,48 @@ defmodule Umlx.CLI do
     -f, --format ID    The file format (default: the first configured, json)
     -i, --wizard       Ask for everything (the default when no NAME is given)
 
+  Options for export:
+    -o, --output PATH  The image (default: beside the diagram); a folder for several
+    -f, --format FMT   svg (default) or png; an -o ending in .png means png
+    --scale N          PNG pixels per point (default 2)
+    --transparent      PNG without the white background
+
+  Export draws with Chrome, Chromium, Edge or Brave, headless; set UMLX_BROWSER to
+  use another. Example: umlx export docs/*.uml.json -o docs/images
+
   Diagrams are *.uml.json files: one per diagram, in DIR and its subfolders.
   """
 
   @doc "Runs the command. Returns `:serve` when the server is left running, else `:halt`."
   def main(argv) do
+    # `umlx export --help` and the like: the help, which covers every command.
+    help? = match?([_, _ | _], argv) and Enum.any?(tl(argv), &(&1 in ["-h", "--help"]))
+    argv = if help?, do: ["help"], else: argv
+
     case argv do
-      ["serve" | rest] -> serve(rest)
-      ["new" | rest] -> new(rest)
-      ["list" | rest] -> list(rest)
-      ["schema" | _] -> say(File.read!(Umlx.schema_path()))
-      [cmd | _] when cmd in ["help", "-h", "--help"] -> say(@help)
-      [cmd | _] when cmd in ["version", "-v", "--version"] -> say("umlx #{@version}")
-      rest -> serve(rest)
+      ["serve" | rest] ->
+        serve(rest)
+
+      ["new" | rest] ->
+        new(rest)
+
+      ["list" | rest] ->
+        list(rest)
+
+      ["export" | rest] ->
+        export(rest)
+
+      ["schema" | _] ->
+        say(File.read!(Umlx.schema_path()))
+
+      [cmd | _] when cmd in ["help", "-h", "--help"] ->
+        say(@help)
+
+      [cmd | _] when cmd in ["version", "-v", "--version"] ->
+        say("umlx #{@version}")
+
+      rest ->
+        serve(rest)
     end
   end
 
@@ -227,6 +257,69 @@ defmodule Umlx.CLI do
           choose(prompt, max, default)
       end
     end
+  end
+
+  defp export(args) do
+    {opts, files, invalid} =
+      OptionParser.parse(args,
+        strict: [output: :string, format: :string, scale: :float, transparent: :boolean],
+        aliases: [o: :output, f: :format]
+      )
+
+    out = opts[:output]
+    ext = out && out |> Path.extname() |> String.trim_leading(".") |> String.downcase()
+    format = if ext in ["svg", "png"], do: ext, else: opts[:format] || "svg"
+    many = length(files) > 1
+    missing = Enum.find(files, &(not File.regular?(&1)))
+
+    cond do
+      invalid != [] ->
+        check_invalid(invalid)
+
+      files == [] ->
+        fail("export needs a diagram file: umlx export FILE [-o OUT.svg]")
+
+      format not in ["svg", "png"] ->
+        fail("unknown format #{format}: use svg or png")
+
+      missing ->
+        fail("#{missing} is not a file")
+
+      (many and out) && ext in ["svg", "png"] ->
+        fail("-o must be a folder when exporting several diagrams")
+
+      true ->
+        export_all(files, out, many, format, opts)
+    end
+  end
+
+  defp export_all(files, out, many, format, opts) do
+    results =
+      Enum.map(files, fn file ->
+        target =
+          cond do
+            out == nil ->
+              Umlx.Export.default_out(file, format)
+
+            many or File.dir?(out) ->
+              Path.join(out, Path.basename(Umlx.Export.default_out(file, format)))
+
+            true ->
+              out
+          end
+
+        case Umlx.Export.run(file, target, Keyword.put(opts, :format, format)) do
+          :ok ->
+            IO.puts("#{file} -> #{target}")
+            :ok
+
+          {:error, reason} ->
+            IO.puts(:stderr, "umlx: #{if is_binary(reason), do: reason, else: inspect(reason)}")
+            :error
+        end
+      end)
+
+    if Enum.all?(results, &(&1 == :ok)), do: :halt, else: {:error, 1}
   end
 
   defp list(args) do
