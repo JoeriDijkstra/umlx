@@ -988,8 +988,10 @@ export class Editor {
         ta.setSelectionRange(Math.max(0, at), Math.max(0, at))
       }
       this.applyInline(ta.value)
-      // Stays where it started (growing from its middle); the shape changes under it.
-      this.sizeInline()
+      // A name or a line stays where it started (a name grows from its middle); a
+      // note's text follows the note, which grows to the right and down.
+      if (this.editing?.note) this.placeInline()
+      else this.sizeInline()
     })
     ta.addEventListener("keydown", e => {
       e.stopPropagation()
@@ -1036,9 +1038,10 @@ export class Editor {
     if (LISTS.includes(part)) return this.editRow(id, part, 0, !(n[part] || []).length)
     // A fragment's guard sits in `text`, its operator in `name`.
     const value = Array.isArray(n[part]) ? n[part].join("\n") : n[part] ?? ""
+    const note = n.kind === "note" && part === "text"
     const multi = part === "attributes" || part === "methods" || part === "text"
     const center = part === "name" && !["package", "fragment"].includes(n.kind)
-    this.startInline({id, part, multi, value, center, bold: part === "name" && !["actor", "usecase", "action", "iface", "lifeline", "fragment"].includes(n.kind)})
+    this.startInline({id, part, multi, value, center, note, bold: part === "name" && !["actor", "usecase", "action", "iface", "lifeline", "fragment"].includes(n.kind)})
   }
 
   editEdge(id, part = "label") {
@@ -1116,6 +1119,7 @@ export class Editor {
     ta.style.fontWeight = editing.bold ? "600" : "400"
     ta.classList.toggle("one-line", editing.row != null)
     ta.classList.toggle("center", !!editing.center)
+    ta.classList.toggle("in-note", !!editing.note)
     this.placeInline()
     this.hideEdited()
     ta.focus()
@@ -1159,6 +1163,10 @@ export class Editor {
       // The line's hit area starts 4 left of the text and 1 below its line box.
       ta.style.padding = `0 ${4 * k}px 0 ${8 * k}px`
       rect = this.inlineRect = {left: rect.left, top: rect.top - k, width: rect.width, height: LINE * k, one: true}
+    } else if (ed.note) {
+      // Over the note, its text where the note draws it (12 in, the first line at 9).
+      ta.style.padding = `${9 * k}px ${12 * k}px 0`
+      rect = this.inlineRect = {left: rect.left, top: rect.top, width: rect.width, height: rect.height, fit: true}
     } else ta.style.padding = rect.tight ? `${k}px ${4 * k}px` : ""
     ta.style.left = `${rect.left}px`
     ta.style.top = `${rect.top}px`
@@ -1198,6 +1206,11 @@ export class Editor {
     if (!rect) return
     ta.style.width = "0px"
     ta.style.height = "0px"
+    if (rect.fit) {
+      ta.style.width = `${rect.width}px`
+      ta.style.height = `${rect.height}px`
+      return
+    }
     const width = Math.max(rect.width, ta.scrollWidth + (rect.tight ? 2 : 12))
     ta.style.width = `${width}px`
     // Centred text grows both ways from its middle.

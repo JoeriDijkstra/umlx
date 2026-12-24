@@ -567,3 +567,4 @@ button { font: inherit; color: inherit; }
 /* A line of a list, on a selected shape: double-click to edit it. */
 .node.sel .hit.row { cursor: text; }
 .node.sel .hit.row:hover { fill: color-mix(in oklab, var(--primary) 9%, transparent); }
+.inline-editor.in-note { border-radius: 2px; background: var(--d-note); }
