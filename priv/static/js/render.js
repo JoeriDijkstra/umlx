@@ -41,6 +41,8 @@ function block(x, y, ls, cls) {
 }
 
 const hit = (part, x, y, w, h) => `<rect class="hit" data-part="${part}" x="${r(x)}" y="${r(y)}" width="${r(w)}" height="${r(h)}"/>`
+// One line of a list (an attribute, an operation, an activity), to edit on its own.
+const rowHit = (part, i, x, y, w) => `<rect class="hit row" data-part="${part}" data-row="${i}" x="${r(x)}" y="${r(y)}" width="${r(w)}" height="${LINE}"/>`
 
 function stick(cx, top) {
   return `<circle class="shape" cx="${cx}" cy="${top + 9}" r="8"/>
@@ -78,6 +80,7 @@ export function nodeShape(n, {w, h}) {
           out += text(12, c.y + 5 + j * LINE + 13, m.text, m.ab ? "i" : "", m.st ? ` text-decoration="underline"` : "")
         })
         out += hit(c.part, 0, c.y, w, ch)
+        c.lines.forEach((_, j) => (out += rowHit(c.part, j, 4, c.y + 5 + j * LINE + 1, w - 8)))
       })
       return out
     }
@@ -146,6 +149,7 @@ export function nodeShape(n, {w, h}) {
         out += `<line class="divider" x1="0" x2="${w}" y1="${nameH}" y2="${nameH}"/>`
         acts.forEach((l, i) => (out += text(14, nameH + 6 + i * LINE + 13, l)))
         out += hit("name", 0, 0, w, nameH) + hit("attributes", 0, nameH, w, h - nameH)
+        acts.forEach((_, i) => (out += rowHit("attributes", i, 6, nameH + 6 + i * LINE + 1, w - 12)))
       } else out += hit("name", 0, 0, w, h)
       return out
     }
@@ -227,7 +231,7 @@ function edgeLabels(e, pts, kind) {
   for (const [key, d] of [["fromLabel", Math.min(16, total / 3)], ["toLabel", Math.max(total - 16, (total * 2) / 3)]]) {
     if (!e[key]) continue
     const p = along(pts, d)
-    out += p.horizontal ? text(p.x, p.y - 7, e[key], "s m lbl") : text(p.x + 7, p.y + 4, e[key], "s lbl")
+    out += p.horizontal ? text(p.x, p.y - 7, e[key], "s m lbl", ` data-part="${key}"`) : text(p.x + 7, p.y + 4, e[key], "s lbl", ` data-part="${key}"`)
   }
   return out
 }

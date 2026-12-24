@@ -30,6 +30,9 @@ but sequence) can be added too: double-click or right-click the canvas and searc
 | Reattach a connector | Drag its end onto another shape |
 | Straighten a connector | Right-click it → Reset route |
 | Edit text | Double-click it, or select and press Enter |
+| Edit one attribute or operation | Double-click that line; **Enter** adds a line below it, **↑/↓** go to the next one, **Backspace** in an empty line removes it |
+| Add an attribute or operation | Double-click the empty space under the last line |
+| Edit a multiplicity | Double-click it, at the end of the connector |
 | Select several | Shift+click, or Shift+drag an area |
 | Move a group | Moving a package, system boundary, partition or fragment moves what's inside |
 | Line things up | Select several, then Align or Distribute in the panel |
@@ -100,7 +103,8 @@ On a Mac, use ⌘ for Ctrl. `?` shows this list in the editor.
 |---|---|
 | Enter | Edit text |
 | Tab | Next compartment |
-| Ctrl+Enter | Finish editing a list |
+| Enter | In a line of a list: a new line below; in an empty one: done |
+| Ctrl+Enter | Finish editing a note |
 | Esc | Cancel, deselect |
 | Delete | Delete |
 | Ctrl+D | Duplicate |

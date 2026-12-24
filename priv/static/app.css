@@ -554,3 +554,8 @@ button { font: inherit; color: inherit; }
 .entry-menu .menu-item[aria-checked="true"] { background: var(--base-200); font-weight: 500; }
 .entry-menu .menu-item:focus-visible { outline: 0; background: var(--base-200); }
 .entry-vis-sym { display: inline-block; width: 1rem; font: 600 13px ui-monospace, "SF Mono", Menlo, monospace; color: var(--primary); }
+
+/* A line of a list, on a selected shape: double-click to edit it. */
+.node.sel .hit.row { cursor: text; }
+.node.sel .hit.row:hover { fill: color-mix(in oklab, var(--primary) 9%, transparent); }
+.inline-editor.one-line { padding: 0 4px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 18%, transparent); }

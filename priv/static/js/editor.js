@@ -11,6 +11,9 @@ import {EDGE_KINDS, FREE_KINDS, GRID, LINE, NODE_KINDS, TYPES, boxOf, isFrame, n
 import {contains, intersects, r, route, simplify} from "./geometry.js"
 import {DIAGRAM_CSS, esc, kindPreview, layout, lifelineX, renderScene} from "./render.js"
 import {icon} from "./icons.js"
+import {listKind, parse} from "./entries.js"
+
+const LISTS = ["attributes", "methods"]
 
 const MIN_K = 0.1
 const MAX_K = 4
@@ -945,8 +948,16 @@ export class Editor {
     if (!this.doc || e.target.closest(".dock, .canvas-controls, #minimap, [data-handle]")) return
     const nodeEl = e.target.closest("[data-node]")
     const edgeEl = e.target.closest("[data-edge]")
-    if (nodeEl) return this.editNode(nodeEl.dataset.node, e.target.closest("[data-part]")?.dataset.part)
-    if (edgeEl) return this.editEdge(edgeEl.dataset.edge)
+    const partEl = e.target.closest("[data-part]")
+    if (nodeEl) {
+      // A line of a list on its own; below the last line, a new one.
+      const row = partEl?.dataset.row
+      const n = this.node(nodeEl.dataset.node)
+      const part = partEl?.dataset.part
+      if (n && LISTS.includes(part)) return this.editRow(n.id, part, row != null ? +row : (n[part] || []).length, row == null)
+      return this.editNode(nodeEl.dataset.node, part)
+    }
+    if (edgeEl) return this.editEdge(edgeEl.dataset.edge, partEl?.dataset.part)
     if (e.target.closest("[data-lifeline]")) return
     this.openAddMenu(e.clientX, e.clientY)
   }
@@ -956,12 +967,20 @@ export class Editor {
   setUpInline() {
     const ta = this.inline
     ta.addEventListener("input", () => {
+      // A visibility typed in front of the one already there replaces it.
+      const twice = this.editing?.row != null && /^[+\-#~] ([+\-#~])(\s|$)/.exec(ta.value)
+      if (twice) {
+        const at = ta.selectionStart - 2
+        ta.value = ta.value.slice(2)
+        ta.setSelectionRange(Math.max(0, at), Math.max(0, at))
+      }
       this.applyInline(ta.value)
       this.sizeInline()
     })
     ta.addEventListener("keydown", e => {
       e.stopPropagation()
       const list = this.editing?.multi
+      if (this.editing?.row != null && this.rowKey(e)) return
       if (e.key === "Escape") {
         e.preventDefault()
         this.cancelInline()
@@ -1000,30 +1019,95 @@ export class Editor {
     const parts = this.partsOf(n)
     if (!parts.length) return
     if (!parts.includes(part)) part = parts[0]
+    if (LISTS.includes(part)) return this.editRow(id, part, 0, !(n[part] || []).length)
     // A fragment's guard sits in `text`, its operator in `name`.
     const value = Array.isArray(n[part]) ? n[part].join("\n") : n[part] ?? ""
     const multi = part === "attributes" || part === "methods" || part === "text"
     this.startInline({id, part, multi, value, bold: part === "name" && !["actor", "usecase", "action", "iface", "lifeline", "fragment"].includes(n.kind)})
   }
 
-  editEdge(id) {
+  editEdge(id, part = "label") {
     const ed = this.edge(id)
     if (!ed) return
+    if (!["label", "fromLabel", "toLabel"].includes(part)) part = "label"
     this.select([id])
-    this.startInline({id, part: "label", multi: false, value: ed.label || "", edge: true})
+    this.startInline({id, part, multi: false, value: ed[part] || "", edge: true})
+  }
+
+  // One attribute, operation or activity. `insert`: a new line at `i`, starting with the
+  // visibility of the line above it.
+  editRow(id, part, i, insert = false) {
+    const n = this.node(id)
+    if (!n) return
+    const kind = listKind(n.kind, part)
+    const items = n[part] || []
+    i = Math.max(0, Math.min(i, items.length))
+    let value = items[i] ?? ""
+    if (insert || i >= items.length) {
+      const vis = kind.members ? parse(items[i - 1] ?? items[i] ?? kind.fresh).vis || kind.fresh : ""
+      value = vis ? `${vis} ` : ""
+      insert = true
+    }
+    this.startInline({
+      id, part, row: i, multi: false, value, caretEnd: insert,
+      prepare: () => insert && (n[part] = [...(n[part] || [])]).splice(i, 0, value),
+    })
+  }
+
+  // Enter, the arrows and Backspace move between the lines of a list, like a text editor.
+  rowKey(e) {
+    const {id, part, row} = this.editing
+    const ta = this.inline
+    const go = (i, insert = false) => {
+      const before = (this.node(id)?.[part] || []).length
+      this.commitInline()
+      const after = (this.node(id)?.[part] || []).length
+      // The line just left was empty, and is gone: the ones below it moved up.
+      const shift = after < before && i > row ? -1 : 0
+      if (i + shift >= 0 && (insert || i + shift < after)) this.editRow(id, part, i + shift, insert)
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault()
+      const meaningful = this.keepRow(this.node(id), part)(ta.value)
+      if (!meaningful) return this.commitInline(), true
+      go(row + 1, true)
+      return true
+    }
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey) {
+      e.preventDefault()
+      go(row + (e.key === "ArrowUp" ? -1 : 1))
+      return true
+    }
+    if (e.key === "Backspace" && ta.value === "" && row > 0) {
+      e.preventDefault()
+      go(row - 1)
+      return true
+    }
+    return false
+  }
+
+  keepRow(n, part) {
+    return n && listKind(n.kind, part).members ? s => parse(s).rest.trim() !== "" : s => s.trim() !== ""
   }
 
   startInline(editing) {
     this.cancelInline()
     this.editing = {...editing, before: this.snapshot()}
+    if (editing.prepare?.()) this.draw()
     if (!this.sel.has(editing.id)) this.select([editing.id])
     const ta = this.inline
     ta.value = editing.value
     ta.hidden = false
     ta.style.fontWeight = editing.bold ? "600" : "400"
+    ta.classList.toggle("one-line", editing.row != null)
     this.placeInline()
     ta.focus()
-    ta.select()
+    if (editing.caretEnd) ta.setSelectionRange(ta.value.length, ta.value.length)
+    else if (editing.row != null) {
+      // The text, without the visibility in front of it.
+      const m = /^[+\-#~]\s*/.exec(ta.value)
+      ta.setSelectionRange(m ? m[0].length : 0, ta.value.length)
+    } else ta.select()
   }
 
   // Over the part being edited, at the canvas's zoom.
@@ -1033,7 +1117,7 @@ export class Editor {
     const k = this.view.k
     let rect
     if (ed.edge) {
-      const el = this.scene.querySelector(`[data-edge="${CSS.escape(ed.id)}"] [data-part="label"]`)
+      const el = this.scene.querySelector(`[data-edge="${CSS.escape(ed.id)}"] [data-part="${ed.part}"]`)
       if (el) rect = el.getBoundingClientRect()
       else {
         const pts = this.L.routes.get(ed.id)
@@ -1041,7 +1125,8 @@ export class Editor {
         rect = {left: m.x - 40, top: m.y - 22, width: 80, height: 18 * k}
       }
     } else {
-      const el = this.scene.querySelector(`[data-node="${CSS.escape(ed.id)}"] [data-part="${ed.part}"]`)
+      const row = ed.row != null ? `[data-row="${ed.row}"]` : ":not([data-row])"
+      const el = this.scene.querySelector(`[data-node="${CSS.escape(ed.id)}"] [data-part="${ed.part}"]${row}`)
       const nodeEl = this.scene.querySelector(`[data-node="${CSS.escape(ed.id)}"]`)
       rect = (el || nodeEl)?.getBoundingClientRect()
     }
@@ -1070,8 +1155,12 @@ export class Editor {
     if (!ed) return
     const target = ed.edge ? this.edge(ed.id) : this.node(ed.id)
     if (!target) return
-    if (ed.part === "attributes" || ed.part === "methods") target[ed.part] = value.split("\n").map(s => s.trimEnd()).filter((s, i, a) => s || i < a.length - 1)
-    else if (value || ed.part !== "label") target[ed.part] = value
+    if (ed.row != null) {
+      const items = [...(target[ed.part] || [])]
+      items[ed.row] = value
+      target[ed.part] = items
+    } else if (ed.part === "attributes" || ed.part === "methods") target[ed.part] = value.split("\n").map(s => s.trimEnd()).filter((s, i, a) => s || i < a.length - 1)
+    else if (value || !ed.edge) target[ed.part] = value
     else delete target[ed.part]
     this.draw()
   }
@@ -1083,7 +1172,7 @@ export class Editor {
     this.inline.hidden = true
     if (ed.part === "attributes" || ed.part === "methods") {
       const t = this.node(ed.id)
-      if (t) t[ed.part] = (t[ed.part] || []).filter(Boolean)
+      if (t) t[ed.part] = (t[ed.part] || []).map(s => s.trimEnd()).filter(this.keepRow(t, ed.part))
     }
     this.commit(ed.before)
     this.root.focus({preventScroll: true})
