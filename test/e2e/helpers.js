@@ -10,7 +10,13 @@ async function openExample(page, type, browserName = "") {
   expect(res.status(), await res.text()).toBe(201)
   const {path} = await res.json()
   await page.goto(`/#${encodeURIComponent(path)}`)
-  await expect(page.locator(".node[data-node]").first()).toBeVisible()
+  // A goto that only changes the hash keeps the page: wait for this diagram, not the last.
+  await expect(page.locator("#doc-name")).toHaveValue(name)
+  const {doc} = await (await page.request.get(`/api/diagram?path=${encodeURIComponent(path)}`)).json()
+  const ids = doc.nodes.map(n => n.id).sort().join()
+  await expect
+    .poll(() => page.locator(".node[data-node]").evaluateAll(xs => xs.map(x => x.dataset.node).sort().join()))
+    .toBe(ids)
   // Errors in the page fail the test.
   page.on("pageerror", e => {
     throw e
