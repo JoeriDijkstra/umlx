@@ -59,7 +59,7 @@ jobs:
 
       - name: Install script works against this release
         run: |
-          UMLX_VERSION="${{ steps.version.outputs.version }}" UMLX_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
+          UMLX_VERSION="${{ steps.version.outputs.version }}" UMLX_BIN_DIR="$RUNNER_TEMP/bin" sh install.sh
           "$RUNNER_TEMP/bin/umlx" --version
 
       - name: Update the Homebrew formula

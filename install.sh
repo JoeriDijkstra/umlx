@@ -5,13 +5,13 @@
 #
 # Settings, as environment variables:
 #   UMLX_VERSION=0.1.0       a version (default: the latest release)
-#   UMLX_INSTALL_DIR=DIR     where it goes (default: ~/.local/bin)
+#   UMLX_BIN_DIR=DIR         where it goes (default: ~/.local/bin)
 #
 # On Windows, download umlx_<version>_windows_amd64.zip from the releases page instead.
 set -eu
 
 repo="JoeriDijkstra/umlx"
-dir="${UMLX_INSTALL_DIR:-$HOME/.local/bin}"
+dir="${UMLX_BIN_DIR:-$HOME/.local/bin}"
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'umlx install: %s\n' "$*" >&2; exit 1; }
@@ -88,7 +88,8 @@ mv -f "$tmp/umlx" "$dir/umlx.new"
 chmod 755 "$dir/umlx.new"
 mv -f "$dir/umlx.new" "$dir/umlx"
 
-say "Installed $("$dir/umlx" --version) to $dir/umlx"
+# (UMLX_INSTALL_DIR would tell the binary where to unpack its runtime: not here.)
+say "Installed $(env -u UMLX_INSTALL_DIR "$dir/umlx" --version) to $dir/umlx"
 case ":$PATH:" in
   *":$dir:"*) say "Run: umlx serve [DIR]" ;;
   *)

@@ -23,12 +23,12 @@ The script picks the build for your system, checks it against the release's
 | Variable | Default | |
 |---|---|---|
 | `UMLX_VERSION` | the latest release | a version to install, e.g. `0.1.0` |
-| `UMLX_INSTALL_DIR` | `~/.local/bin` | where to put `umlx` |
+| `UMLX_BIN_DIR` | `~/.local/bin` | where to put `umlx` |
 
 Pass them to `sh`, not to `curl`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/JoeriDijkstra/umlx/main/install.sh | UMLX_INSTALL_DIR=/usr/local/bin sh
+curl -fsSL https://raw.githubusercontent.com/JoeriDijkstra/umlx/main/install.sh | UMLX_BIN_DIR=/usr/local/bin sh
 ```
 
 Run it again to update.
