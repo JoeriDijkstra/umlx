@@ -956,7 +956,7 @@ export class Editor {
   dblclick(e) {
     if (!this.doc) return false
     const at = document.elementFromPoint(e.clientX, e.clientY) || e.target
-    if (!this.root.contains(at) || at.closest(".dock, .canvas-controls, #minimap, [data-handle], [data-port]")) return false
+    if (!this.root.contains(at) || at.closest(".dock, .canvas-controls, #minimap, [data-handle]")) return false
     const nodeEl = at.closest("[data-node]")
     const edgeEl = at.closest("[data-edge]")
     const partEl = at.closest("[data-part]")
