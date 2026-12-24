@@ -24,7 +24,7 @@ defmodule Umlx.Router do
 
   plug(Plug.Parsers,
     parsers: [:json],
-    json_decoder: {Umlx.JSON, :decode!, []},
+    json_decoder: Jason,
     length: 20_000_000
   )
 
@@ -43,13 +43,27 @@ defmodule Umlx.Router do
     |> halt()
   end
 
+  # The JSON Schema of the diagram files (also at /assets/schema/v1.json).
+  get "/schema.json" do
+    conn
+    |> put_resp_content_type("application/schema+json")
+    |> send_file(200, Umlx.schema_path())
+  end
+
   get "/api/tree" do
-    json(conn, 200, %{root: Diagrams.root(), files: Diagrams.list()})
+    folders = Diagrams.folders() |> Enum.reject(&(&1 == ""))
+    json(conn, 200, %{root: Diagrams.root(), files: Diagrams.list(), folders: folders})
   end
 
   # What the New diagram wizard offers.
   get "/api/wizard" do
-    json(conn, 200, %{types: Umlx.Templates.types(), folders: Diagrams.folders()})
+    formats = for f <- Umlx.Formats.all(), Umlx.Formats.writable?(f), do: Umlx.Formats.describe(f)
+
+    json(conn, 200, %{
+      types: Umlx.Templates.types(),
+      folders: Diagrams.folders(),
+      formats: formats
+    })
   end
 
   get "/api/diagram" do
@@ -79,7 +93,8 @@ defmodule Umlx.Router do
     params = conn.body_params
     name = params["name"] |> to_string() |> String.trim()
     name = if name == "", do: "Untitled", else: name
-    path = params["path"] || Path.join(params["folder"] || "", Diagrams.file_name(name))
+    format = Umlx.Formats.get(params["format"]) || Umlx.Formats.default()
+    path = params["path"] || Path.join(params["folder"] || "", Diagrams.file_name(name, format))
 
     case Diagrams.create(path, params["type"], name, params["template"] || "blank") do
       {:ok, result} ->
@@ -102,6 +117,27 @@ defmodule Umlx.Router do
     end
   end
 
+  post "/api/folder" do
+    case Diagrams.mkdir(conn.body_params["path"]) do
+      {:ok, path} -> folder_done(conn, 201, %{path: path})
+      {:error, reason} -> error(conn, reason)
+    end
+  end
+
+  post "/api/folder/rename" do
+    case Diagrams.rename_dir(conn.body_params["from"], conn.body_params["to"]) do
+      {:ok, path} -> folder_done(conn, 200, %{path: path})
+      {:error, reason} -> error(conn, reason)
+    end
+  end
+
+  delete "/api/folder" do
+    case Diagrams.rmdir(conn.query_params["path"]) do
+      :ok -> folder_done(conn, 200, %{ok: true})
+      {:error, reason} -> error(conn, reason)
+    end
+  end
+
   post "/api/rename" do
     case Diagrams.rename(conn.body_params["from"], conn.body_params["to"]) do
       {:ok, path} ->
@@ -117,6 +153,11 @@ defmodule Umlx.Router do
     json(conn, 404, %{error: "not_found"})
   end
 
+  defp folder_done(conn, status, body) do
+    Umlx.Watcher.poke()
+    json(conn, status, body)
+  end
+
   defp json(conn, status, body) do
     conn
     |> put_resp_content_type("application/json")
@@ -128,13 +169,30 @@ defmodule Umlx.Router do
       case reason do
         :not_found -> 404
         :exists -> 409
+        :not_empty -> 409
         :bad_path -> 400
         :invalid_json -> 422
         :invalid_diagram -> 422
+        :not_a_diagram -> 422
+        :unknown_format -> 400
+        :read_only -> 403
+        {:format_failed, _} -> 422
         _ -> 500
       end
 
-    json(conn, status, %{error: to_string(reason)})
+    message =
+      case reason do
+        {:format_failed, format} ->
+          "the #{format.label()} format could not read or write this file"
+
+        reason when is_atom(reason) ->
+          to_string(reason)
+
+        reason ->
+          inspect(reason)
+      end
+
+    json(conn, status, %{error: message})
   end
 
   @local ~w(localhost 127.0.0.1 [::1] ::1)

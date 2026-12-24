@@ -21,6 +21,7 @@ const app = {
   again: false,
   conflict: false,
   written: [], // versions this tab saved: hearing of them is no news
+  folders: [],
   collapsed: new Set(JSON.parse(localStorage.getItem("umlx.collapsed") || "[]")),
 }
 window.umlx = app
@@ -48,8 +49,9 @@ function ask({title, body = "", ok = "OK", danger = false, input = null}) {
   const field = d.querySelector("input")
   if (field) {
     field.focus()
-    const dot = field.value.lastIndexOf("/")
-    field.setSelectionRange(dot + 1, field.value.replace(/\.uml\.json$/, "").length)
+    const start = field.value.lastIndexOf("/") + 1
+    const dot = field.value.indexOf(".", start)
+    field.setSelectionRange(start, dot > start ? dot : field.value.length)
   } else d.querySelector('[value="ok"]').focus()
   return new Promise(resolve => {
     d.addEventListener(
@@ -82,44 +84,62 @@ app.refreshTree = async function () {
   const {ok, data} = await api("GET", "/api/tree")
   if (!ok) return
   app.files = data.files
+  app.folders = data.folders || []
   app.root = data.root
   $("#root-path").innerHTML = `<span class="dot"></span>${esc(data.root)}`
   $("#root-path").title = `Serving ${data.root}`
   renderTree()
 }
 
+const parentOf = path => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")
+const baseName = path => path.slice(path.lastIndexOf("/") + 1)
+
+// Folders first, then diagrams, each folder's contents below it. Empty folders show
+// too, so a new one has somewhere to put things; while filtering, only the folders on
+// the way to a match do.
 function renderTree() {
   const q = $("#filter").value.trim().toLowerCase()
   const files = app.files.filter(f => !q || f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q))
   $("#file-count").textContent = app.files.length || ""
-  if (!app.files.length) {
+  if (!app.files.length && !app.folders.length) {
     $("#tree").innerHTML = `<p class="tree-empty">No diagrams here yet.</p>`
     return
   }
-  if (!files.length) {
+  if (!files.length && q) {
     $("#tree").innerHTML = `<p class="tree-empty">Nothing matches.</p>`
     return
   }
-  let html = ""
-  let folder = null
-  for (const f of files) {
-    const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : ""
-    if (dir !== folder) {
-      folder = dir
-      if (dir) {
-        const open = !app.collapsed.has(dir) || q
-        html += `<div class="folder" data-folder="${esc(dir)}" aria-expanded="${!!open}">${icon("chevron-down-micro", "icon-xs chev")}${icon(open ? "folder-open" : "folder", "icon-sm")}<span>${esc(dir)}</span></div>`
-      }
+  const dirs = new Set(q ? [] : app.folders)
+  for (const f of files) for (let d = parentOf(f.path); d; d = parentOf(d)) dirs.add(d)
+  const kids = new Map([["", {dirs: [], files: []}]])
+  const at = d => kids.get(d) || (kids.set(d, {dirs: [], files: []}), kids.get(d))
+  for (const d of [...dirs].sort()) at(parentOf(d)).dirs.push(d), at(d)
+  for (const f of files) at(parentOf(f.path)).files.push(f)
+
+  const pad = depth => `padding-left:${0.5 + depth * 1.25}rem`
+  const render = (dir, depth) => {
+    const {dirs, files} = kids.get(dir)
+    let html = ""
+    for (const d of dirs) {
+      const open = !app.collapsed.has(d) || q
+      html += `<div class="folder" data-folder="${esc(d)}" aria-expanded="${!!open}" title="${esc(d)}" style="${pad(depth)}">${icon("chevron-down-micro", "icon-xs chev")}${icon(open ? "folder-open" : "folder", "icon-sm")}<span class="name">${esc(baseName(d))}</span></div>`
+      if (open) html += render(d, depth + 1)
     }
-    if (dir && app.collapsed.has(dir) && !q) continue
-    const label = TYPES[f.type]?.label || (f.type === "broken" ? "Can't be read" : f.type)
-    html += `<div class="file${f.type === "broken" ? " broken" : ""}" data-path="${esc(f.path)}" ${f.path === app.path ? 'aria-current="page"' : ""} title="${esc(f.path)} · ${esc(label)}" style="${dir ? "padding-left:1.75rem" : ""}">
-      <span class="type-dot">${typeIcon(f.type)}</span><span class="name">${esc(f.name)}</span>
+    for (const f of files) {
+      const label = TYPES[f.type]?.label || (f.type === "broken" ? "Can't be read" : f.type)
+      html += `<div class="file${f.type === "broken" ? " broken" : ""}" data-path="${esc(f.path)}" ${f.path === app.path ? 'aria-current="page"' : ""} title="${esc(f.path)} · ${esc(label)}" style="${pad(depth)}">
+      <span class="type-dot">${typeIcon(f.type)}</span><span class="name">${esc(f.name)}</span>${
+        f.format !== "json" ? `<span class="badge format-badge" title="${f.writable ? "" : "Read-only: "}${esc(f.format)} file">${f.writable ? "" : lock}${esc(f.format)}</span>` : ""
+      }
       <span class="actions"><button class="panel-icon" data-rename title="Rename or move the file" aria-label="Rename">${icon("pencil-square", "icon-xs")}</button>
       <button class="panel-icon danger" data-delete title="Delete" aria-label="Delete">${icon("trash", "icon-xs")}</button></span></div>`
+    }
+    return html
   }
-  $("#tree").innerHTML = html
+  $("#tree").innerHTML = render("", 0)
 }
+
+const lock = `<svg viewBox="0 0 16 16" fill="currentColor" width="9" height="9" aria-hidden="true"><path fill-rule="evenodd" d="M8 1a3.5 3.5 0 0 0-3.5 3.5V7A1.5 1.5 0 0 0 3 8.5v5A1.5 1.5 0 0 0 4.5 15h7a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 11.5 7V4.5A3.5 3.5 0 0 0 8 1Zm2 6V4.5a2 2 0 1 0-4 0V7h4Z" clip-rule="evenodd"/></svg>`
 
 function typeIcon(type) {
   const s = `<svg class="icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">`
@@ -164,9 +184,14 @@ async function deleteFile(path) {
 }
 
 async function renameFile(path) {
-  const to = await ask({title: "Rename or move the file", body: "A path inside the served folder; folders are made as needed.", ok: "Rename", input: path})
+  const to = await ask({
+    title: "Rename or move the file",
+    body: "A path inside the served folder; folders are made as needed. Leave the ending off to keep the format, or give another format's ending to convert it.",
+    ok: "Rename",
+    input: path,
+  })
   if (!to || to === path) return
-  const target = to.endsWith(".uml.json") ? to : `${to.replace(/\.json$/, "")}.uml.json`
+  const target = to
   if (path === app.path) await flush()
   const {ok, data} = await api("POST", "/api/rename", {from: path, to: target})
   if (!ok) return toast(data.error === "exists" ? "A file with that name already exists" : `Could not rename: ${data.error}`, "error")
@@ -177,6 +202,308 @@ async function renameFile(path) {
   await app.refreshTree()
 }
 
+// --- Right-click menus in the sidebar, and folders ----------------------------------------------
+
+const treeMenu = $("#tree-menu")
+
+$("#tree").addEventListener("contextmenu", e => {
+  e.preventDefault()
+  const file = e.target.closest("[data-path]")
+  const folder = e.target.closest("[data-folder]")
+  const item = (act, label, icn = "", cls = "") =>
+    `<button class="menu-item ${cls}" data-tree-act="${act}" role="menuitem">${icn ? icon(icn, "icon-sm") : `<span class="icon-sm"></span>`}${label}</button>`
+  const sep = `<div class="menu-sep"></div>`
+  let html = ""
+  if (file) {
+    const f = app.files.find(x => x.path === file.dataset.path)
+    treeMenu.target = {file: file.dataset.path}
+    html += item("open", "Open", "document-text") + item("tab", "Open in a new tab", "arrow-top-right-on-square")
+    html += sep + item("rename", "Rename or move…", "pencil-square")
+    if (f?.type !== "broken") html += item("duplicate", "Duplicate…", "document-duplicate")
+    html += item("copy-path", "Copy path", "clipboard")
+    html += sep + item("delete", "Delete…", "trash", "danger")
+  } else if (folder) {
+    treeMenu.target = {folder: folder.dataset.folder}
+    html += item("new", "New diagram here…", "document-plus") + item("mkdir", "New folder inside…", "folder-plus")
+    html += sep + item("rename-dir", "Rename or move…", "pencil-square") + item("copy-path", "Copy path", "clipboard")
+    html += sep + item("rmdir", "Delete folder…", "trash", "danger")
+  } else {
+    treeMenu.target = {folder: ""}
+    html += item("new", "New diagram…", "document-plus") + item("mkdir", "New folder…", "folder-plus")
+    if (app.folders.length) html += sep + item("expand", "Expand all folders") + item("collapse", "Collapse all folders")
+  }
+  treeMenu.innerHTML = html
+  treeMenu.showPopover()
+  const {width, height} = treeMenu.getBoundingClientRect()
+  treeMenu.style.left = `${Math.max(4, Math.min(e.clientX, innerWidth - width - 4))}px`
+  treeMenu.style.top = `${Math.max(4, Math.min(e.clientY, innerHeight - height - 4))}px`
+  treeMenu.querySelector(".menu-item")?.focus()
+})
+
+const hideTreeMenu = () => treeMenu.matches(":popover-open") && treeMenu.hidePopover()
+document.addEventListener("pointerdown", e => !treeMenu.contains(e.target) && hideTreeMenu(), true)
+document.addEventListener("keydown", e => {
+  if (!treeMenu.matches(":popover-open")) return
+  if (e.key === "Escape") return e.preventDefault(), hideTreeMenu()
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault()
+    const items = [...treeMenu.querySelectorAll(".menu-item")]
+    const i = items.indexOf(document.activeElement)
+    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus()
+  }
+})
+
+treeMenu.addEventListener("click", async e => {
+  const act = e.target.closest("[data-tree-act]")?.dataset.treeAct
+  if (!act) return
+  hideTreeMenu()
+  const {file, folder} = treeMenu.target
+  switch (act) {
+    case "open":
+      return open(file)
+    case "tab":
+      return window.open(`/#${encodeURI(file)}`, "_blank")
+    case "rename":
+      return renameFile(file)
+    case "duplicate":
+      return duplicateFile(file)
+    case "delete":
+      return deleteFile(file)
+    case "copy-path":
+      return copyText(file || folder)
+    case "new":
+      return wizard.open(folder)
+    case "mkdir":
+      return newFolder(folder)
+    case "rename-dir":
+      return renameFolder(folder)
+    case "rmdir":
+      return deleteFolder(folder)
+    case "expand":
+    case "collapse":
+      app.collapsed = new Set(act === "collapse" ? app.folders : [])
+      localStorage.setItem("umlx.collapsed", JSON.stringify([...app.collapsed]))
+      return renderTree()
+  }
+})
+
+$("#new-folder").addEventListener("click", () => newFolder(currentFolder()))
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast("Path copied")
+  } catch {
+    toast("Could not copy to the clipboard", "error")
+  }
+}
+
+const folderError = data =>
+  ({
+    exists: "There's already a folder or file with that name",
+    bad_path: "That name can't be used for a folder",
+    not_found: "That folder isn't there anymore",
+    not_empty: "Only folders without files in them can be deleted: move or delete the diagrams first",
+  })[data.error] || `Something went wrong (${data.error})`
+
+function expand(dir) {
+  for (let d = dir; d; d = parentOf(d)) app.collapsed.delete(d)
+  localStorage.setItem("umlx.collapsed", JSON.stringify([...app.collapsed]))
+}
+
+async function newFolder(parent = "") {
+  const path = await ask({
+    title: "New folder",
+    body: "A folder inside the served folder. Use / to make folders inside folders.",
+    ok: "Make folder",
+    input: parent ? `${parent}/` : "",
+  })
+  if (!path) return
+  const {ok, data} = await api("POST", "/api/folder", {path})
+  if (!ok) return toast(folderError(data), "error")
+  expand(data.path)
+  await app.refreshTree()
+  toast(`Made ${data.path}`)
+}
+
+async function renameFolder(dir) {
+  const to = (await ask({title: "Rename or move the folder", body: "Everything in it goes along.", ok: "Rename", input: dir}))?.replace?.(/^\/+|\/+$/g, "")
+  if (!to || to === dir) return
+  const inside = app.path?.startsWith(dir + "/")
+  if (inside) await flush()
+  const {ok, data} = await api("POST", "/api/folder/rename", {from: dir, to})
+  if (!ok) return toast(folderError(data), "error")
+  const moved = d => (d === dir || d.startsWith(dir + "/") ? data.path + d.slice(dir.length) : d)
+  app.collapsed = new Set([...app.collapsed].map(moved))
+  localStorage.setItem("umlx.collapsed", JSON.stringify([...app.collapsed]))
+  if (inside) {
+    app.path = moved(app.path)
+    history.replaceState(null, "", `#${encodeURI(app.path)}`)
+  }
+  expand(parentOf(data.path))
+  await app.refreshTree()
+}
+
+async function deleteFolder(dir) {
+  if (app.files.some(f => f.path.startsWith(dir + "/")))
+    return toast("Only folders without diagrams in them can be deleted: move or delete those first", "error")
+  const yes = await ask({title: "Delete folder?", body: `<b>${esc(dir)}</b> is removed from disk, with any empty folders in it.`, ok: "Delete", danger: true})
+  if (!yes) return
+  const {ok, data} = await api("DELETE", `/api/folder?path=${encodeURIComponent(dir)}`)
+  if (!ok) return toast(folderError(data), "error")
+  await app.refreshTree()
+  toast("Folder deleted")
+}
+
+// A copy next to the original, in the same format, or as umlx JSON for one that can't be written.
+async function duplicateFile(path) {
+  const f = app.files.find(x => x.path === path)
+  const ending = f?.writable === false ? ".uml.json" : baseName(path).slice(baseName(path).indexOf("."))
+  const stem = baseName(path).split(".")[0]
+  const dir = parentOf(path)
+  let n = 1
+  let suggestion
+  do suggestion = `${dir ? dir + "/" : ""}${stem}-copy${n > 1 ? "-" + n : ""}${ending}`
+  while (app.files.some(x => x.path === suggestion) && n++ < 99)
+  let to = await ask({title: "Duplicate", body: "Where to put the copy.", ok: "Duplicate", input: suggestion})
+  if (!to) return
+  if (!baseName(to).includes(".")) to += ending
+  if (app.files.some(x => x.path === to)) return toast(`${to} already exists`, "error")
+  if (path === app.path) await flush()
+  const got = await api("GET", `/api/diagram?path=${encodeURIComponent(path)}`)
+  if (!got.ok) return toast(`Could not read it: ${got.data.error}`, "error")
+  const doc = {...got.data.doc, name: `${got.data.doc.name || stem} (copy)`}
+  const {ok, data} = await api("PUT", "/api/diagram", {path: to, doc, base: null})
+  if (!ok) return toast(`Could not save the copy: ${data.error}`, "error")
+  expand(parentOf(to))
+  await app.refreshTree()
+  open(to)
+}
+
+// --- Quick open: Ctrl+K / Cmd+K -------------------------------------------------------------
+
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
+$("#quick-open-hint").textContent = isMac ? "⌘K" : "Ctrl K"
+const quick = {dialog: $("#quick-open"), input: $("#qo-input"), list: $("#qo-list"), hits: [], at: 0}
+const recent = () => JSON.parse(localStorage.getItem("umlx.recent") || "[]")
+function remember(path) {
+  localStorage.setItem("umlx.recent", JSON.stringify([path, ...recent().filter(p => p !== path)].slice(0, 20)))
+}
+
+// Every character of `q`, in order, in `text`: a score (higher is better) and where they
+// matched, or null. Matches at the start of words and runs of characters count most.
+function fuzzy(q, text) {
+  const t = text.toLowerCase()
+  const at = []
+  let score = 0
+  let from = 0
+  for (const ch of q) {
+    const i = t.indexOf(ch, from)
+    if (i < 0) return null
+    const start = i === 0 || /[\s/_.-]/.test(t[i - 1]) || (text[i] !== t[i] && text[i - 1] === t[i - 1])
+    score += (start ? 8 : 1) + (at.length && at[at.length - 1] === i - 1 ? 5 : 0) - Math.min(i - from, 10) * 0.1
+    at.push(i)
+    from = i + 1
+  }
+  const whole = t.indexOf(q)
+  if (whole >= 0) score += 20 - Math.min(whole, 10)
+  return {score, at}
+}
+
+const marked = (text, at) => [...text].map((c, i) => (at?.includes(i) ? `<mark>${esc(c)}</mark>` : esc(c))).join("")
+
+function quickRender() {
+  const q = quick.input.value.trim().toLowerCase().replace(/\s+/g, " ")
+  let html = ""
+  if (!q) {
+    const known = new Map(app.files.map(f => [f.path, f]))
+    const recents = recent().filter(p => known.has(p) && p !== app.path).map(p => known.get(p))
+    const rest = app.files.filter(f => !recents.includes(f))
+    quick.hits = [...recents.slice(0, 5), ...rest].map(f => ({f}))
+    if (recents.length) html += `<div class="qo-group">Recent</div>`
+  } else {
+    quick.hits = app.files
+      .map(f => {
+        const n = fuzzy(q, f.name)
+        const p = fuzzy(q, f.path)
+        const best = n && (!p || n.score + 4 >= p.score) ? {score: n.score + 4, name: n.at} : p && {score: p.score, path: p.at}
+        return best && {f, ...best}
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.score - a.score || a.f.path.localeCompare(b.f.path))
+  }
+  quick.at = Math.min(quick.at, Math.max(0, quick.hits.length - 1))
+  const recentCount = q ? 0 : Math.min(5, recent().filter(p => app.files.some(f => f.path === p) && p !== app.path).length)
+  quick.hits.forEach((h, i) => {
+    if (!q && recentCount && i === recentCount) html += `<div class="qo-group">All diagrams</div>`
+    html += `<div class="qo-item" role="option" data-i="${i}" aria-selected="${i === quick.at}">
+      <span class="type-dot">${typeIcon(h.f.type)}</span><span class="qo-name">${marked(h.f.name, h.name)}</span>
+      <span class="qo-path"><bdi>${marked(h.f.path, h.path)}</bdi></span></div>`
+  })
+  quick.list.innerHTML = html || `<div class="qo-empty">${app.files.length ? "No diagram matches" : "No diagrams yet"}</div>`
+  quick.list.querySelector('[aria-selected="true"]')?.scrollIntoView({block: "nearest"})
+}
+
+function quickOpen() {
+  if (quick.dialog.open) return quick.input.select()
+  hideTreeMenu()
+  quick.input.value = ""
+  quick.at = 0
+  quickRender()
+  quick.dialog.showModal()
+  quick.input.focus()
+}
+
+function quickPick(i, newTab = false) {
+  const h = quick.hits[i]
+  if (!h) return
+  quick.dialog.close()
+  if (newTab) return window.open(`/#${encodeURI(h.f.path)}`, "_blank")
+  expand(parentOf(h.f.path))
+  renderTree()
+  open(h.f.path)
+}
+
+document.addEventListener(
+  "keydown",
+  e => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+      // Not over another dialog (a question waiting for an answer).
+      if (document.querySelector("dialog[open]:not(#quick-open)")) return
+      e.preventDefault()
+      e.stopPropagation()
+      quickOpen()
+    }
+  },
+  true
+)
+quick.input.addEventListener("input", () => ((quick.at = 0), quickRender()))
+quick.input.addEventListener("keydown", e => {
+  const n = quick.hits.length
+  if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) quick.at = (quick.at + 1) % Math.max(n, 1)
+  else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) quick.at = (quick.at - 1 + n) % Math.max(n, 1)
+  else if (e.key === "PageDown") quick.at = Math.min(n - 1, quick.at + 8)
+  else if (e.key === "PageUp") quick.at = Math.max(0, quick.at - 8)
+  else if (e.key === "Enter") return e.preventDefault(), quickPick(quick.at, e.shiftKey || e.metaKey || e.ctrlKey)
+  else return
+  e.preventDefault()
+  for (const el of quick.list.querySelectorAll(".qo-item")) el.setAttribute("aria-selected", el.dataset.i == quick.at)
+  quick.list.querySelector('[aria-selected="true"]')?.scrollIntoView({block: "nearest"})
+})
+quick.list.addEventListener("click", e => {
+  const el = e.target.closest(".qo-item")
+  if (el) quickPick(+el.dataset.i, e.ctrlKey || e.metaKey || e.shiftKey)
+})
+quick.list.addEventListener("pointermove", e => {
+  const el = e.target.closest(".qo-item")
+  if (!el || el.dataset.i == quick.at) return
+  quick.at = +el.dataset.i
+  for (const x of quick.list.querySelectorAll(".qo-item")) x.setAttribute("aria-selected", x === el)
+})
+// A click on the backdrop closes it.
+quick.dialog.addEventListener("click", e => e.target === quick.dialog && quick.dialog.close())
+$("#quick-open-hint").addEventListener("click", quickOpen)
+
 // --- Opening and saving ----------------------------------------------------------------------
 
 const canvas = $("#canvas")
@@ -184,7 +511,7 @@ const editor = new Editor(canvas, {
   onchange: () => {
     app.dirty = true
     setSaveState()
-    scheduleSave()
+    if (app.writable) scheduleSave()
   },
   onselect: ids => inspector.update(ids),
   onhistory: (canUndo, canRedo) => {
@@ -206,11 +533,15 @@ async function open(path, {keep = false} = {}) {
     return
   }
   const same = keep && path === app.path
+  remember(data.path)
   app.path = data.path
   app.version = data.version
+  app.format = data.format
+  app.writable = data.writable !== false
   app.dirty = false
   app.conflict = false
   $("#banner").hidden = true
+  if (!app.writable) showReadOnly()
   editor.load(data.doc, {keep: same})
   if (location.hash.slice(1) !== encodeURI(data.path)) history.replaceState(null, "", `#${encodeURI(data.path)}`)
   document.title = `${editor.doc.name} · umlx`
@@ -251,7 +582,7 @@ function scheduleSave() {
 // One save at a time; changes made during one are saved right after.
 async function save({force = false} = {}) {
   clearTimeout(app.timer)
-  if (!app.path || !editor.doc || (!app.dirty && !force) || (app.conflict && !force)) return
+  if (!app.path || !editor.doc || !app.writable || (!app.dirty && !force) || (app.conflict && !force)) return
   if (app.saving) return void (app.again = true)
   app.saving = true
   app.dirty = false
@@ -289,6 +620,11 @@ async function save({force = false} = {}) {
 function remoteChange(version) {
   if (version === app.version || app.written.includes(version)) return
   if (app.saving) return void (app.heard = version)
+  // A read-only file is never saved over: what's on disk wins.
+  if (!app.writable) {
+    open(app.path, {keep: true})
+    return toast(app.dirty ? "Reloaded from disk: your changes here were dropped" : "Reloaded: the file changed on disk")
+  }
   if (app.dirty) showConflict()
   else {
     open(app.path, {keep: true})
@@ -306,13 +642,34 @@ async function flush() {
 function setSaveState() {
   const el = $("#save-state")
   el.classList.toggle("error", !!(app.conflict || (app.error && app.dirty)))
-  if (app.conflict) el.innerHTML = `${icon("exclamation-triangle", "icon-xs")} Changed on disk`
+  if (!app.writable) el.innerHTML = app.dirty ? "Read-only · changes aren't saved" : "Read-only"
+  else if (app.conflict) el.innerHTML = `${icon("exclamation-triangle", "icon-xs")} Changed on disk`
   else if (app.saving || app.dirty) el.textContent = app.error && !app.saving ? app.error : "Saving…"
   else {
     app.error = null
     el.innerHTML = `${icon("check-micro", "icon-xs")} Saved`
   }
   el.title = app.path || ""
+}
+
+// A format umlx can read but not write (`Umlx.Format.writable?/0`).
+function showReadOnly() {
+  const b = $("#banner")
+  b.hidden = false
+  b.innerHTML = `${icon("exclamation-triangle", "icon-sm")}<span class="grow">This is a read-only <b>${esc(app.format)}</b> file: you can look around and change things here, but they aren't saved to it.</span>
+    <button class="btn btn-primary btn-xs" data-copy>Save a copy as umlx JSON</button>`
+}
+
+async function saveCopy() {
+  const base = app.path.slice(0, app.path.lastIndexOf("/") + 1) + (app.path.slice(app.path.lastIndexOf("/") + 1).split(".")[0] || "diagram")
+  const to = await ask({title: "Save a copy", body: "Where to save an editable copy, in umlx's own format.", ok: "Save copy", input: `${base}.uml.json`})
+  if (!to) return
+  const path = /\.uml\.json$/.test(to) ? to : `${to}.uml.json`
+  if (app.files.some(f => f.path === path)) return toast(`${path} already exists`, "error")
+  const {ok, data} = await api("PUT", "/api/diagram", {path, doc: editor.doc, base: null})
+  if (!ok) return toast(`Could not save: ${data.error}`, "error")
+  await app.refreshTree()
+  open(path)
 }
 
 function showConflict() {
@@ -326,6 +683,7 @@ function showConflict() {
 }
 
 $("#banner").addEventListener("click", async e => {
+  if (e.target.closest("[data-copy]")) return saveCopy()
   const which = e.target.closest("[data-conflict]")?.dataset.conflict
   if (which === "theirs") {
     app.dirty = false
@@ -353,7 +711,7 @@ $("#doc-name").addEventListener("keydown", e => {
 })
 
 addEventListener("beforeunload", e => {
-  if (app.dirty || app.saving) {
+  if (app.writable && (app.dirty || app.saving)) {
     save()
     e.preventDefault()
   }
@@ -447,7 +805,7 @@ function showHelp() {
       ${k("Enter", "Edit text")}${k("Tab", "Next compartment")}
       ${k("Ctrl+Enter", "Finish editing a list")}${k("Esc", "Cancel, deselect")}
       ${k("Del", "Delete")}${k("Ctrl+D", "Duplicate")}
-      ${k("Ctrl+C Ctrl+V", "Copy, paste")}${k("Ctrl+A", "Select all")}
+      ${k("Ctrl+K", "Go to a diagram")}${k("Ctrl+C Ctrl+V", "Copy, paste")}${k("Ctrl+A", "Select all")}
       ${k("Ctrl+Z", "Undo")}${k("Ctrl+Shift+Z", "Redo")}
       ${k("Arrows", "Nudge (Shift: a grid step)")}${k("Ctrl+S", "Save now")}
     </div>
@@ -468,7 +826,7 @@ $("#theme-toggle").addEventListener("click", () => setTheme(document.documentEle
 // --- Start ------------------------------------------------------------------------------------
 
 function fillIcons() {
-  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, "icon-sm")
+  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, el.dataset.cls || "icon-sm")
   $("#new-diagram").innerHTML = `${icon("plus-micro", "icon-sm")} New diagram`
   $("#welcome-new").innerHTML = `${icon("plus-micro", "icon-sm")} New diagram`
   $("#undo").innerHTML = icon("arrow-uturn-left", "icon-sm")

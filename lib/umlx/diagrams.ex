@@ -1,25 +1,31 @@
 defmodule Umlx.Diagrams do
   @moduledoc """
-  The diagram files of the served directory: one `*.uml.json` file per diagram,
-  anywhere below the root. Paths given to this module are relative to the root and
-  never leave it.
+  The diagram files of the served directory: one file per diagram, anywhere below the
+  root, in any format `Umlx.Formats` knows (`*.uml.json` to begin with). Paths given
+  to this module are relative to the root and never leave it.
+
+  This module only deals in files; what is in them is the format's business: each
+  read and write goes through the format `Umlx.Formats.route/2` picks for the path.
 
   A file's version is a hash of its bytes: a save names the version it was based on,
   and is refused when the file has changed on disk since (someone edited it by hand,
   a `git pull`, another tab).
   """
 
-  @ext ".uml.json"
+  alias Umlx.Formats
+
   @types ~w(class usecase component state activity sequence)
   @skip ~w(.git _build deps node_modules .elixir_ls .venv target dist burrito_out)
   @max_depth 12
 
-  def ext, do: @ext
   def types, do: @types
 
   def root, do: Application.fetch_env!(:umlx, :root)
 
-  @doc "Every diagram below the root: `[%{path, name, type, mtime}]`, sorted by path."
+  @doc """
+  Every diagram below the root, sorted by path:
+  `[%{path, name, type, format, writable, mtime, size}]`.
+  """
   def list(root \\ root()) do
     root
     |> walk("", 0)
@@ -36,7 +42,7 @@ defmodule Umlx.Diagrams do
           cond do
             String.starts_with?(name, ".") or name in @skip -> []
             File.dir?(full) -> walk(root, path, depth + 1)
-            String.ends_with?(name, @ext) -> [entry(root, path)]
+            Formats.diagram_file?(name) -> List.wrap(entry(root, path))
             true -> []
           end
         end)
@@ -48,24 +54,35 @@ defmodule Umlx.Diagrams do
 
   defp walk(_root, _rel, _depth), do: []
 
+  # The type and name are read from the file; a broken one still shows up, so it can
+  # be opened (and fixed) or deleted.
   defp entry(root, path) do
     full = Path.join(root, path)
-    stat = File.stat!(full, time: :posix)
 
-    # The type and name are read from the file; a broken one still shows up, so it
-    # can be opened (and fixed) or deleted.
-    {type, name} =
-      with {:ok, bin} <- File.read(full),
-           {:ok, %{} = doc} <- Jason.decode(bin) do
-        {doc["type"] || "class", doc["name"] || basename(path)}
-      else
-        _ -> {"broken", basename(path)}
-      end
+    with {:ok, stat} <- File.stat(full, time: :posix),
+         {:ok, bin} <- File.read(full),
+         {:ok, format} <- Formats.route(path, bin) do
+      {type, name} =
+        case Formats.decode(format, bin) do
+          {:ok, %{} = doc} -> {doc["type"] || "class", doc["name"] || basename(path)}
+          _ -> {"broken", basename(path)}
+        end
 
-    %{path: path, name: name, type: type, mtime: stat.mtime, size: stat.size}
+      %{
+        path: path,
+        name: name,
+        type: type,
+        format: format.id(),
+        writable: Formats.writable?(format),
+        mtime: stat.mtime,
+        size: stat.size
+      }
+    else
+      _ -> nil
+    end
   end
 
-  defp basename(path), do: path |> Path.basename() |> String.replace_suffix(@ext, "")
+  defp basename(path), do: path |> Path.basename() |> Formats.strip()
 
   @doc "The relative path, made safe, or :error for one that would leave the root."
   def safe_path(path, root \\ root())
@@ -73,7 +90,7 @@ defmodule Umlx.Diagrams do
   def safe_path(path, root) when is_binary(path) do
     path = path |> String.trim() |> String.replace("\\", "/") |> String.trim_leading("/")
 
-    with true <- String.ends_with?(path, @ext) and byte_size(path) > byte_size(@ext),
+    with true <- Formats.diagram_file?(path),
          false <- String.contains?(path, <<0>>),
          {:ok, rel} <- Path.safe_relative(path, root),
          false <- rel |> Path.split() |> Enum.any?(&String.starts_with?(&1, ".")) do
@@ -88,42 +105,49 @@ defmodule Umlx.Diagrams do
   def version(bin),
     do: :crypto.hash(:sha256, bin) |> Base.encode16(case: :lower) |> binary_part(0, 16)
 
-  @doc "Reads a diagram: `{:ok, %{doc, version}}`."
+  @doc "Reads a diagram: `{:ok, %{path, doc, version, format, writable}}`."
   def read(path, root \\ root()) do
     with {:ok, rel} <- safe_path(path, root),
-         {:ok, bin} <- File.read(Path.join(root, rel)) do
-      case Jason.decode(bin, objects: :ordered_objects) do
-        {:ok, doc} -> {:ok, %{path: rel, doc: doc, version: version(bin)}}
-        {:error, _} -> {:error, :invalid_json}
-      end
+         {:ok, bin} <- File.read(Path.join(root, rel)),
+         {:ok, format} <- Formats.route(rel, bin),
+         {:ok, %{} = doc} <- Formats.decode(format, bin) do
+      {:ok,
+       %{
+         path: rel,
+         doc: doc,
+         version: version(bin),
+         format: format.id(),
+         writable: Formats.writable?(format)
+       }}
     else
       :error -> {:error, :bad_path}
       {:error, :enoent} -> {:error, :not_found}
       {:error, reason} -> {:error, reason}
+      {:ok, _} -> {:error, :not_a_diagram}
     end
   end
 
   @doc """
-  Saves `doc` to `path`. `base` is the version the client edited, or nil to write
-  whatever is there. Returns `{:ok, version}` or `{:error, :conflict, current}`.
+  Saves `doc` to `path`, in the format of its ending. `base` is the version the client
+  edited, or nil to write whatever is there. Returns `{:ok, version}` or
+  `{:error, :conflict, current}`.
   """
   def write(path, doc, base, root \\ root()) do
     with {:ok, rel} <- safe_path(path, root),
-         :ok <- validate(doc) do
-      full = Path.join(root, rel)
-
-      current =
-        case File.read(full) do
-          {:ok, bin} -> version(bin)
-          {:error, _} -> nil
-        end
-
-      if base && current && base != current do
-        {:error, :conflict, current}
+         :ok <- validate(doc),
+         full = Path.join(root, rel),
+         current = current(full),
+         {:ok, format} <- Formats.route(rel, current && current.bin),
+         :ok <- check_writable(format) do
+      if base && current && base != current.version do
+        {:error, :conflict, current.version}
       else
-        bin = Jason.encode_to_iodata!(doc, pretty: true) |> IO.iodata_to_binary()
-        :ok = atomic_write(full, bin <> "\n")
-        {:ok, version(bin <> "\n")}
+        with {:ok, data} <- Formats.encode(format, doc) do
+          bin = IO.iodata_to_binary(data)
+          :ok = File.mkdir_p(Path.dirname(full))
+          :ok = atomic_write(full, bin)
+          {:ok, version(bin)}
+        end
       end
     else
       :error -> {:error, :bad_path}
@@ -131,9 +155,19 @@ defmodule Umlx.Diagrams do
     end
   end
 
+  defp current(full) do
+    case File.read(full) do
+      {:ok, bin} -> %{bin: bin, version: version(bin)}
+      {:error, _} -> nil
+    end
+  end
+
+  defp check_writable(format),
+    do: if(Formats.writable?(format), do: :ok, else: {:error, :read_only})
+
   @doc """
   Creates a new diagram, empty or from the example of its type (`template`: "blank"
-  or "example"). Fails when the file exists.
+  or "example"). Its format follows from the path's ending. Fails when the file exists.
   """
   def create(path, type, name, template \\ "blank", root \\ root()) do
     type = if type in @types, do: type, else: "class"
@@ -146,14 +180,13 @@ defmodule Umlx.Diagrams do
       else
         {nodes, edges} = Umlx.Templates.nodes_and_edges(type, template)
 
-        doc =
-          Umlx.Templates.object(
-            version: 1,
-            type: type,
-            name: name || basename(rel),
-            nodes: nodes,
-            edges: edges
-          )
+        doc = %{
+          "version" => 1,
+          "type" => type,
+          "name" => name || basename(rel),
+          "nodes" => nodes,
+          "edges" => edges
+        }
 
         File.mkdir_p!(Path.dirname(full))
 
@@ -177,7 +210,16 @@ defmodule Umlx.Diagrams do
     end
   end
 
+  @doc """
+  Renames or moves a diagram. `to` without a diagram ending keeps the old one; with
+  another format's ending, the diagram is converted to that format.
+  """
   def rename(from, to, root \\ root()) do
+    to =
+      if is_binary(to) and is_binary(from) and not Formats.diagram_file?(to),
+        do: to <> (Formats.extension(from) || ""),
+        else: to
+
     with {:ok, from} <- safe_path(from, root),
          {:ok, to} <- safe_path(to, root) do
       src = Path.join(root, from)
@@ -190,19 +232,124 @@ defmodule Umlx.Diagrams do
         File.exists?(dst) ->
           {:error, :exists}
 
-        true ->
+        Formats.route(from, File.read!(src)) == Formats.route(to) ->
           File.mkdir_p!(Path.dirname(dst))
           with :ok <- File.rename(src, dst), do: {:ok, to}
+
+        true ->
+          convert(from, to, root)
       end
     else
       :error -> {:error, :bad_path}
     end
   end
 
-  @doc "The folders below the root that hold diagrams, or could: for the wizards."
+  defp convert(from, to, root) do
+    with {:ok, %{doc: doc}} <- read(from, root),
+         :ok <- File.mkdir_p(Path.dirname(Path.join(root, to))),
+         {:ok, _version} <- write(to, doc, nil, root),
+         :ok <- delete(from, root) do
+      {:ok, to}
+    end
+  end
+
+  @doc "A folder's relative path, made safe (no diagram ending needed), or :error."
+  def safe_dir(path, root \\ root())
+
+  def safe_dir(path, root) when is_binary(path) do
+    path =
+      path |> String.trim() |> String.replace("\\", "/") |> String.trim("/")
+
+    with false <- path == "",
+         false <- String.contains?(path, <<0>>),
+         {:ok, rel} <- Path.safe_relative(path, root),
+         parts = Path.split(rel),
+         false <- Enum.any?(parts, &(String.starts_with?(&1, ".") or &1 in @skip)),
+         false <- Formats.diagram_file?(rel) do
+      {:ok, rel}
+    else
+      _ -> :error
+    end
+  end
+
+  def safe_dir(_, _root), do: :error
+
+  @doc "Makes a folder (and the folders above it)."
+  def mkdir(path, root \\ root()) do
+    with {:ok, rel} <- safe_dir(path, root) do
+      full = Path.join(root, rel)
+
+      cond do
+        File.exists?(full) -> {:error, :exists}
+        true -> with :ok <- File.mkdir_p(full), do: {:ok, rel}
+      end
+    else
+      :error -> {:error, :bad_path}
+    end
+  end
+
+  @doc "Renames or moves a folder, with everything in it."
+  def rename_dir(from, to, root \\ root()) do
+    with {:ok, from} <- safe_dir(from, root),
+         {:ok, to} <- safe_dir(to, root) do
+      src = Path.join(root, from)
+      dst = Path.join(root, to)
+
+      cond do
+        not File.dir?(src) ->
+          {:error, :not_found}
+
+        File.exists?(dst) ->
+          {:error, :exists}
+
+        String.starts_with?(to <> "/", from <> "/") ->
+          {:error, :bad_path}
+
+        true ->
+          with :ok <- File.mkdir_p(Path.dirname(dst)), :ok <- File.rename(src, dst), do: {:ok, to}
+      end
+    else
+      :error -> {:error, :bad_path}
+    end
+  end
+
+  @doc """
+  Deletes a folder, but only one without files in it (folders in it are fine): diagrams
+  are deleted one by one, on purpose.
+  """
+  def rmdir(path, root \\ root()) do
+    with {:ok, rel} <- safe_dir(path, root) do
+      full = Path.join(root, rel)
+
+      cond do
+        not File.dir?(full) -> {:error, :not_found}
+        has_files?(full) -> {:error, :not_empty}
+        true -> with {:ok, _} <- File.rm_rf(full), do: :ok
+      end
+    else
+      :error -> {:error, :bad_path}
+    end
+  end
+
+  defp has_files?(dir) do
+    case File.ls(dir) do
+      {:ok, names} ->
+        Enum.any?(names, fn n ->
+          full = Path.join(dir, n)
+          # A link is a file here: rm_rf would only remove the link, but say no anyway.
+          match?({:ok, %{type: :symlink}}, File.lstat(full)) or not File.dir?(full) or
+            has_files?(full)
+        end)
+
+      _ ->
+        true
+    end
+  end
+
+  @doc "The folders below the root that hold diagrams, or could: for the wizards and the tree."
   def folders(root \\ root()), do: ["" | dirs(root, "", 0)]
 
-  defp dirs(root, rel, depth) when depth < 4 do
+  defp dirs(root, rel, depth) when depth < @max_depth do
     case File.ls(Path.join(root, rel)) do
       {:ok, names} ->
         names
@@ -223,8 +370,11 @@ defmodule Umlx.Diagrams do
 
   defp dirs(_, _, _), do: []
 
-  @doc "A file name for a diagram called `name`: `Order flow` -> `order-flow.uml.json`."
-  def file_name(name) do
+  @doc """
+  A file name for a diagram called `name`, in `format` (the default one if not given):
+  `Order flow` -> `order-flow.uml.json`.
+  """
+  def file_name(name, format \\ Formats.default()) do
     slug =
       name
       |> String.downcase()
@@ -232,19 +382,14 @@ defmodule Umlx.Diagrams do
       |> String.replace(~r/-*\/-*/, "/")
       |> String.trim("-")
 
-    if(slug == "", do: "diagram", else: slug) <> @ext
+    if(slug == "", do: "diagram", else: slug) <> hd(format.extensions())
   end
 
-  defp validate(doc) do
-    nodes = get(doc, "nodes")
-    edges = get(doc, "edges")
-
-    if is_list(nodes) and is_list(edges), do: :ok, else: {:error, :invalid_diagram}
+  defp validate(%{} = doc) do
+    if is_list(doc["nodes"]) and is_list(doc["edges"]), do: :ok, else: {:error, :invalid_diagram}
   end
 
-  defp get(%Jason.OrderedObject{} = obj, key), do: obj[key]
-  defp get(%{} = map, key), do: Map.get(map, key)
-  defp get(_, _), do: nil
+  defp validate(_), do: {:error, :invalid_diagram}
 
   # Written next to the file and renamed over it: a crash never leaves half a file.
   defp atomic_write(full, bin) do

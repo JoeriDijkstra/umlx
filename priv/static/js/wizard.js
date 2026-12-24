@@ -14,8 +14,8 @@ const PICTURES = {
   sequence: `<svg viewBox="0 0 120 64"><g ${S}><rect x="8" y="4" width="34" height="12" rx="2"/><rect x="78" y="4" width="34" height="12" rx="2"/><path d="M25 16v46M95 16v46" stroke-dasharray="3 3"/><path d="M25 30h68M88 27l5 3-5 3"/><path d="M95 46H27M32 43l-5 3 5 3" stroke-dasharray="4 3"/></g></svg>`,
 }
 
-const slug = name =>
-  (name.toLowerCase().replace(/[^a-z0-9/]+/g, "-").replace(/-*\/-*/g, "/").replace(/^-+|-+$/g, "") || "diagram") + ".uml.json"
+const slug = (name, ext = ".uml.json") =>
+  (name.toLowerCase().replace(/[^a-z0-9/]+/g, "-").replace(/-*\/-*/g, "/").replace(/^-+|-+$/g, "") || "diagram") + ext
 
 export class Wizard {
   constructor(dialog, app) {
@@ -35,10 +35,12 @@ export class Wizard {
 
   async open(folder = "") {
     const res = await fetch("/api/wizard")
-    const {types, folders} = await res.json()
+    const {types, folders, formats} = await res.json()
     this.types = types
     this.folders = folders
-    this.state = {type: this.state?.type || "class", name: "", folder, template: "example", nameTouched: false}
+    this.formats = formats
+    const format = formats.some(f => f.id === this.state?.format) ? this.state.format : formats[0].id
+    this.state = {type: this.state?.type || "class", name: "", folder, template: "example", format}
     this.go(1)
     this.dialog.showModal()
   }
@@ -86,6 +88,13 @@ export class Wizard {
                 )
                 .join("")}
             </div></div>
+          ${
+            this.formats.length > 1
+              ? `<div class="field"><label for="wz-format">Format</label><select id="wz-format" class="select">${this.formats
+                  .map(f => `<option value="${esc(f.id)}" ${f.id === this.state.format ? "selected" : ""}>${esc(f.label)} (${esc(f.extension)})</option>`)
+                  .join("")}</select></div>`
+              : ""
+          }
           <div class="path-preview" id="wz-path"></div>
           <div class="form-error" id="wz-error" hidden></div>
         </div>
@@ -102,7 +111,9 @@ export class Wizard {
   values() {
     const name = this.dialog.querySelector("#wz-name")?.value.trim() || ""
     const folder = (this.dialog.querySelector("#wz-folder")?.value || "").trim().replace(/^\/+|\/+$/g, "")
-    return {name, folder, path: (folder ? folder + "/" : "") + slug(name || "diagram")}
+    const format = this.dialog.querySelector("#wz-format")?.value || this.state.format
+    const ext = this.formats.find(f => f.id === format)?.extension
+    return {name, folder, format, path: (folder ? folder + "/" : "") + slug(name || "diagram", ext)}
   }
 
   preview() {
@@ -111,6 +122,7 @@ export class Wizard {
     const {name, folder, path} = this.values()
     this.state.name = name
     this.state.folder = folder
+    this.state.format = this.values().format
     const taken = this.app.files?.some(f => f.path === path)
     el.innerHTML = `${icon("document", "icon-xs")} ${esc(path)}${taken ? ` <span class="form-error">already exists</span>` : ""}`
   }
@@ -130,12 +142,12 @@ export class Wizard {
   }
 
   async create() {
-    const {name, folder} = this.values()
+    const {name, folder, format} = this.values()
     const error = this.dialog.querySelector("#wz-error")
     const res = await fetch("/api/diagram", {
       method: "POST",
       headers: {"content-type": "application/json"},
-      body: JSON.stringify({name: name || "Untitled", folder, type: this.state.type, template: this.state.template}),
+      body: JSON.stringify({name: name || "Untitled", folder, format, type: this.state.type, template: this.state.template}),
     })
     const body = await res.json()
     if (!res.ok) {

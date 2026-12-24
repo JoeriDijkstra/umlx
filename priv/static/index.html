@@ -25,8 +25,10 @@
       <div class="search">
         <span data-icon="magnifying-glass" class="text-muted"></span>
         <input id="filter" type="search" placeholder="Find a diagram" autocomplete="off" spellcheck="false">
+        <button id="quick-open-hint" class="kbd quick-hint" type="button" title="Go to a diagram"></button>
       </div>
-      <h1 class="heading">Diagrams <span id="file-count" class="ml-auto"></span></h1>
+      <h1 class="heading tree-head">Diagrams <span id="file-count" class="ml-auto"></span>
+        <button id="new-folder" class="panel-icon" type="button" title="New folder" aria-label="New folder"><span data-icon="folder-plus" data-cls="icon-xs"></span></button></h1>
       <div id="tree" class="thin-scroll"></div>
       <footer id="root-path" class="select-text" title="The folder being served"></footer>
     </nav>
@@ -87,6 +89,7 @@
     <p data-none class="menu-none" hidden>Nothing matches</p>
   </div>
   <div id="context-menu" class="menu-pop context-menu" popover="manual" role="menu"></div>
+  <div id="tree-menu" class="menu-pop context-menu" popover="manual" role="menu"></div>
   <div id="export-menu" class="menu-pop" popover role="menu">
     <button class="menu-item" data-export="svg"></button>
     <button class="menu-item" data-export="png"></button>
@@ -96,6 +99,12 @@
   <dialog id="wizard" class="modal"></dialog>
   <dialog id="help-dialog" class="modal"></dialog>
   <dialog id="confirm" class="modal"></dialog>
+  <dialog id="quick-open" class="modal quick-open" aria-label="Go to a diagram">
+    <div class="qo-search"><span data-icon="magnifying-glass" class="text-muted"></span>
+      <input id="qo-input" type="text" placeholder="Go to a diagram…" autocomplete="off" spellcheck="false" role="combobox" aria-controls="qo-list" aria-expanded="true"></div>
+    <div id="qo-list" class="qo-list thin-scroll" role="listbox"></div>
+    <div class="qo-foot"><span><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd> choose</span><span><kbd class="kbd">Enter</kbd> open</span><span><kbd class="kbd">Shift</kbd>+<kbd class="kbd">Enter</kbd> new tab</span><span class="ml-auto"><kbd class="kbd">Esc</kbd> close</span></div>
+  </dialog>
   <div id="toasts"></div>
   <textarea id="inline-editor" class="inline-editor" spellcheck="false" hidden></textarea>
 </body>

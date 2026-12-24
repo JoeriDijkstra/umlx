@@ -53,50 +53,103 @@ function anchor(b, p) {
   return {...edgePoint(b, "v", Math.sign(dy) || 1, cx(b)), dir: "v"}
 }
 
-// Without bend points.
-function autoRoute(a, b) {
+// How many of `boxes` the polyline passes through (touching an edge doesn't count).
+function crossings(pts, boxes) {
+  let n = 0
+  for (const o of boxes) {
+    const x1 = o.x + 2
+    const x2 = o.x + o.w - 2
+    const y1 = o.y + 2
+    const y2 = o.y + o.h - 2
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i - 1]
+      const q = pts[i]
+      const hit =
+        Math.abs(p.y - q.y) < EPS
+          ? p.y > y1 && p.y < y2 && Math.max(p.x, q.x) > x1 && Math.min(p.x, q.x) < x2
+          : p.x > x1 && p.x < x2 && Math.max(p.y, q.y) > y1 && Math.min(p.y, q.y) < y2
+      if (hit) {
+        n++
+        break
+      }
+    }
+  }
+  return n
+}
+
+// Without bend points: the ways a line could go, in order of preference, and the first
+// that crosses the fewest other shapes (`obstacles`) wins.
+function autoRoute(a, b, obstacles = []) {
   const ox1 = Math.max(a.x, b.x)
   const ox2 = Math.min(a.x + a.w, b.x + b.w)
   const oy1 = Math.max(a.y, b.y)
   const oy2 = Math.min(a.y + a.h, b.y + b.h)
+  const dx = cx(b) - cx(a)
+  const dy = cy(b) - cy(a)
+  const gapX = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w))
+  const gapY = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h))
 
   // A straight line meets a round shape through its middle, or not at all.
   const okX = [a, b].every(s => !round(s) || (cx(s) >= ox1 && cx(s) <= ox2))
   const okY = [a, b].every(s => !round(s) || (cy(s) >= oy1 && cy(s) <= oy2))
 
+  const ways = []
   // Above one another: one straight vertical line where they overlap.
-  if (okX && ox2 - ox1 >= 12 && (b.y >= a.y + a.h || a.y >= b.y + b.h)) {
+  if (okX && ox2 - ox1 >= 12 && gapY > 0) {
     const x = round(a) && cx(a) >= ox1 && cx(a) <= ox2 ? cx(a) : round(b) && cx(b) >= ox1 && cx(b) <= ox2 ? cx(b) : snapMid(mid(ox1, ox2))
-    const down = b.y > a.y ? 1 : -1
-    return [edgePoint(a, "v", down, x), edgePoint(b, "v", -down, x)]
+    const down = Math.sign(dy) || 1
+    ways.push([edgePoint(a, "v", down, x), edgePoint(b, "v", -down, x)])
   }
   // Side by side: one straight horizontal line.
-  if (okY && oy2 - oy1 >= 12 && (b.x >= a.x + a.w || a.x >= b.x + b.w)) {
+  if (okY && oy2 - oy1 >= 12 && gapX > 0) {
     const y = round(a) && cy(a) >= oy1 && cy(a) <= oy2 ? cy(a) : round(b) && cy(b) >= oy1 && cy(b) <= oy2 ? cy(b) : snapMid(mid(oy1, oy2))
-    const right = b.x > a.x ? 1 : -1
-    return [edgePoint(a, "h", right, y), edgePoint(b, "h", -right, y)]
+    const right = Math.sign(dx) || 1
+    ways.push([edgePoint(a, "h", right, y), edgePoint(b, "h", -right, y)])
   }
-  const dx = cx(b) - cx(a)
-  const dy = cy(b) - cy(a)
-  const gapX = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w))
-  const gapY = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h))
-  if (gapX >= gapY && gapX > 0) {
-    // A Z: out sideways, across, in sideways.
+  // Zs: out sideways, across, in sideways; or out the bottom, across, in the top.
+  const zH = () => {
     const s = edgePoint(a, "h", Math.sign(dx), cy(a))
     const e = edgePoint(b, "h", -Math.sign(dx), cy(b))
     const mx = snapMid(mid(s.x, e.x))
     return [s, {x: mx, y: s.y}, {x: mx, y: e.y}, e]
   }
-  if (gapY > 0) {
+  const zV = () => {
     const s = edgePoint(a, "v", Math.sign(dy), cx(a))
     const e = edgePoint(b, "v", -Math.sign(dy), cx(b))
     const my = snapMid(mid(s.y, e.y))
     return [s, {x: s.x, y: my}, {x: e.x, y: my}, e]
   }
+  const zs = []
+  if (gapX > 0 && dx) zs.push([gapX, zH])
+  if (gapY > 0 && dy) zs.push([gapY, zV])
+  zs.sort((p, q) => q[0] - p[0]).forEach(([, z]) => ways.push(z()))
+  // Ls: out sideways and in the top or bottom, or the other way round.
+  if (dx && dy && (cx(b) < a.x || cx(b) > a.x + a.w) && (cy(a) < b.y || cy(a) > b.y + b.h)) {
+    const s = edgePoint(a, "h", Math.sign(dx), cy(a))
+    const e = edgePoint(b, "v", -Math.sign(dy), cx(b))
+    ways.push([s, {x: e.x, y: s.y}, e])
+  }
+  if (dx && dy && (cy(b) < a.y || cy(b) > a.y + a.h) && (cx(a) < b.x || cx(a) > b.x + b.w)) {
+    const s = edgePoint(a, "v", Math.sign(dy), cx(a))
+    const e = edgePoint(b, "h", -Math.sign(dx), cy(b))
+    ways.push([s, {x: s.x, y: e.y}, e])
+  }
   // Overlapping: an L from the side of one to the top or bottom of the other.
-  const s = edgePoint(a, "h", Math.sign(dx) || 1, cy(a))
-  const e = edgePoint(b, "v", cy(b) > s.y ? -1 : 1, cx(b))
-  return [s, {x: e.x, y: s.y}, e]
+  if (!ways.length) {
+    const s = edgePoint(a, "h", Math.sign(dx) || 1, cy(a))
+    const e = edgePoint(b, "v", cy(b) > s.y ? -1 : 1, cx(b))
+    ways.push([s, {x: e.x, y: s.y}, e])
+  }
+  if (ways.length === 1 || !obstacles.length) return ways[0]
+  const others = obstacles.filter(o => o !== a && o !== b && !(o.x === a.x && o.y === a.y) && !(o.x === b.x && o.y === b.y))
+  let best = ways[0]
+  let fewest = Infinity
+  for (const w of ways) {
+    const n = crossings(w, others)
+    if (n < fewest) (best = w), (fewest = n)
+    if (!n) break
+  }
+  return best
 }
 
 function viaRoute(a, b, points) {
@@ -152,11 +205,13 @@ export function simplify(pts) {
   return out
 }
 
-export function route(edge, a, b) {
+// `obstacles`: the boxes of the other shapes, which a line without bend points avoids
+// when it can.
+export function route(edge, a, b, obstacles = []) {
   a = {...a, shape: a.shape || "rect"}
   b = {...b, shape: b.shape || "rect"}
   if (edge.from === edge.to) return selfLoop(a)
-  const pts = edge.points?.length ? viaRoute(a, b, edge.points) : autoRoute(a, b)
+  const pts = edge.points?.length ? viaRoute(a, b, edge.points) : autoRoute(a, b, obstacles)
   return simplify(pts)
 }
 

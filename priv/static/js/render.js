@@ -264,12 +264,14 @@ export function layout(doc) {
     }
     return {boxes, routes, seq}
   }
+  // Lines go around shapes, not frames: those hold the shapes they'd go around.
+  const obstacles = doc.nodes.filter(n => !isFrame(n)).map(n => boxes.get(n.id))
   for (const e of doc.edges) {
     const a = boxes.get(e.from)
     const b = boxes.get(e.to)
-    if (a && b) routes.set(e.id, route(e, a, b))
+    if (a && b) routes.set(e.id, route(e, a, b, obstacles))
   }
-  return {boxes, routes}
+  return {boxes, routes, obstacles}
 }
 
 // Lifelines run from under their head to below the last message.

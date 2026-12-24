@@ -1,0 +1,307 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/JoeriDijkstra/umlx/main/priv/static/schema/v1.json",
+  "title": "umlx diagram",
+  "description": "One UML diagram, as umlx stores it in a *.uml.json file. Beyond what a schema can say: node ids and edge ids are unique within a diagram (together), and every edge's from and to is the id of one of its nodes.",
+  "type": "object",
+  "required": [
+    "version",
+    "type",
+    "nodes",
+    "edges"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "description": "This schema's URL, so editors can check the file.",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of this format.",
+      "const": 1
+    },
+    "type": {
+      "description": "The kind of diagram. It decides which shapes and connectors the editor offers.",
+      "enum": [
+        "class",
+        "usecase",
+        "component",
+        "state",
+        "activity",
+        "sequence"
+      ]
+    },
+    "name": {
+      "description": "The diagram's name, as shown in the editor (the file name is separate).",
+      "type": "string"
+    },
+    "nodes": {
+      "description": "The shapes, back to front.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/node"
+      }
+    },
+    "edges": {
+      "description": "The connectors between shapes (messages, on a sequence diagram).",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/edge"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sequence"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "nodes": {
+            "items": {
+              "properties": {
+                "kind": {
+                  "$ref": "#/definitions/sequenceNodeKind"
+                }
+              }
+            }
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/definitions/message"
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "nodes": {
+            "items": {
+              "properties": {
+                "kind": {
+                  "$ref": "#/definitions/freeNodeKind"
+                }
+              }
+            }
+          },
+          "edges": {
+            "items": {
+              "properties": {
+                "kind": {
+                  "$ref": "#/definitions/connectorKind"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "definitions": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "freeNodeKind": {
+      "description": "Shapes of the free-form diagrams (all but sequence). Any of them may be used on any of those diagrams.",
+      "enum": [
+        "class",
+        "interface",
+        "enum",
+        "package",
+        "note",
+        "actor",
+        "usecase",
+        "boundary",
+        "component",
+        "iface",
+        "node",
+        "database",
+        "state",
+        "action",
+        "initial",
+        "final",
+        "flowfinal",
+        "choice",
+        "decision",
+        "fork",
+        "partition"
+      ]
+    },
+    "sequenceNodeKind": {
+      "description": "Shapes of a sequence diagram.",
+      "enum": [
+        "lifeline",
+        "fragment",
+        "note"
+      ]
+    },
+    "connectorKind": {
+      "description": "Connectors of the free-form diagrams. class: association, directed, inheritance (generalization), realization, dependency, aggregation, composition; usecase: also include, extend; state and activity: transition.",
+      "enum": [
+        "association",
+        "directed",
+        "inheritance",
+        "realization",
+        "dependency",
+        "aggregation",
+        "composition",
+        "include",
+        "extend",
+        "transition"
+      ]
+    },
+    "node": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "x",
+        "y"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "kind": {
+          "description": "What the shape is: see freeNodeKind and sequenceNodeKind.",
+          "type": "string"
+        },
+        "x": {
+          "description": "Left edge, in canvas pixels (the editor snaps to a 16px grid).",
+          "type": "number"
+        },
+        "y": {
+          "description": "Top edge, in canvas pixels.",
+          "type": "number"
+        },
+        "w": {
+          "description": "Minimum width: a shape is never narrower than its text.",
+          "type": "number",
+          "minimum": 0
+        },
+        "h": {
+          "description": "Minimum height: a shape is never lower than its text.",
+          "type": "number",
+          "minimum": 0
+        },
+        "name": {
+          "description": "The name: of a class, actor, state, participant, …; a fragment's operator (alt, opt, loop, par, break, critical, ref, …).",
+          "type": "string"
+        },
+        "stereotype": {
+          "description": "Shown as «stereotype» (class, component, node).",
+          "type": "string"
+        },
+        "abstract": {
+          "description": "An abstract class: its name in italics.",
+          "type": "boolean"
+        },
+        "shape": {
+          "description": "How a sequence participant is drawn.",
+          "enum": [
+            "box",
+            "actor",
+            "database"
+          ]
+        },
+        "attributes": {
+          "description": "A class's or interface's attributes (`- name: Type`; `static …` is underlined), an enum's values, a state's activities (`entry / …`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "methods": {
+          "description": "A class's or interface's operations (`+ name(arg: Type): Result`; `{abstract}` in italics).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "description": "A note's text, or a fragment's guard (`[condition]`). A line break (\\n) starts a new line.",
+          "type": "string"
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "from",
+        "to"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "kind": {
+          "description": "What the connector is: see connectorKind, and message for sequence diagrams.",
+          "type": "string"
+        },
+        "from": {
+          "description": "The id of the node it starts at (the whole, for aggregation and composition; the sender, for a message).",
+          "type": "string",
+          "minLength": 1
+        },
+        "to": {
+          "description": "The id of the node it ends at. The same as from for a self-loop or self message.",
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "description": "Text along the middle: a name, a transition's trigger or guard, a message.",
+          "type": "string"
+        },
+        "fromLabel": {
+          "description": "Text at the start: a multiplicity (1, 0..1, *, 1..*) or role.",
+          "type": "string"
+        },
+        "toLabel": {
+          "description": "Text at the end: a multiplicity or role.",
+          "type": "string"
+        },
+        "points": {
+          "description": "Bend points the line goes through, in order; without them it's routed automatically. Lines are orthogonal: corners are added between points that don't line up.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "y": {
+          "description": "Sequence messages: how far down, in canvas pixels; messages are read top to bottom.",
+          "type": "number"
+        }
+      }
+    },
+    "message": {
+      "description": "A message on a sequence diagram: from one lifeline to another (or itself), at height y.",
+      "required": [
+        "y"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "sync",
+            "async",
+            "reply",
+            "create"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -172,6 +172,6 @@ defmodule Umlx.Templates do
     object([id: id, kind: kind, from: from, to: to] ++ fields)
   end
 
-  @doc "A JSON object with its keys in the order given (and as strings)."
-  def object(fields), do: Jason.OrderedObject.new(for {k, v} <- fields, do: {to_string(k), v})
+  @doc "A diagram's object (a node, an edge), with string keys."
+  def object(fields), do: Map.new(fields, fn {k, v} -> {to_string(k), v} end)
 end

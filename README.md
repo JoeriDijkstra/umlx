@@ -36,8 +36,10 @@ From a checkout you can also run everything through Mix: `mix umlx serve example
 ```
 umlx [serve] [DIR] [--port N] [--no-open]   Edit the diagrams in DIR (default: .)
 umlx new                                    Create a diagram with a step-by-step wizard
-umlx new NAME [-t TYPE] [-d DIR] [-e]       Create one directly (-e: start from an example)
+umlx new NAME [-t TYPE] [-d DIR] [-e] [-f FORMAT]
+                                            Create one directly (-e: start from an example)
 umlx list [DIR]                             List the diagrams in DIR
+umlx schema                                 Print the JSON Schema of the .uml.json files
 umlx help | --version
 ```
 
@@ -82,6 +84,16 @@ Modelled on the canvas in bedrock's data model editor.
 - Undo/redo, copy/cut/paste (also between tabs and diagrams), duplicate, nudge with the
   arrow keys, light and dark themes. `?` lists every shortcut.
 
+### Files and folders
+
+- **Ctrl+K** (⌘K on a Mac) jumps to any diagram: type a few letters of its name or path
+  (they needn't be next to each other); Shift+Enter opens it in a new tab.
+- The sidebar shows the served folder as a tree, empty folders included. Right-click a
+  diagram to open it (also in a new tab), rename or move it, duplicate it, copy its path
+  or delete it; right-click a folder to make a diagram or a folder in it, or to rename,
+  move or delete it (only folders without files in them can be deleted). The folder
+  button next to "Diagrams" makes a new folder.
+
 ### Files on disk
 
 The editor saves a moment after each change. If a file changes on disk while it's open
@@ -90,8 +102,16 @@ keep when you have unsaved changes of your own. Saves are atomic (write, then re
 
 ## File format
 
+The `.uml.json` format is described by a JSON Schema:
+[`priv/static/schema/v1.json`](priv/static/schema/v1.json), published at
+`https://raw.githubusercontent.com/JoeriDijkstra/umlx/main/priv/static/schema/v1.json`.
+`umlx schema` prints it, and a running `umlx serve` serves it at `/schema.json`. Every
+file links to it with `"$schema"`, so VS Code and other editors check diagrams as you
+type and complete their fields.
+
 ```json
 {
+  "$schema": "https://raw.githubusercontent.com/JoeriDijkstra/umlx/main/priv/static/schema/v1.json",
   "version": 1,
   "type": "class",
   "name": "Order model",
@@ -112,7 +132,42 @@ keep when you have unsaved changes of your own. Saves are atomic (write, then re
 - Edges: `id`, `kind`, `from`, `to`, and optionally `label`, `fromLabel`/`toLabel`
   (multiplicities), `points` (bend points) and, for sequence messages, `y`.
 
-Keys keep their order, and files are pretty-printed, so diffs stay small.
+Keys are written in a fixed order and files are pretty-printed, so diffs stay small.
+
+## Other file formats
+
+Reading and writing files is done by format adapters, so umlx can learn other formats
+(Mermaid, PlantUML, …) without touching the editor:
+
+- `Umlx.Format` is the behaviour. An adapter has an `id`, a `label` and the file
+  `extensions` it handles, and converts between file contents and the diagram model
+  (`decode/1`, `encode/1`). It can be read-only (`writable?/0`) and can recognise its
+  own files when it shares an extension with another format (`detect?/1`).
+- `Umlx.Formats` is the router. It picks the format for a file by its extension (the
+  longest match first), then by content when that's ambiguous. A crashing adapter only
+  breaks its own files.
+- `Umlx.Formats.JSON` is the built-in `.uml.json` format.
+
+Register formats in `mix.exs` (`env: [formats: [...]]`; the first one is the default for
+new files):
+
+```elixir
+defmodule Umlx.Formats.Mermaid do
+  @behaviour Umlx.Format
+  def id, do: "mermaid"
+  def label, do: "Mermaid"
+  def extensions, do: [".mmd"]
+  def writable?, do: false                  # read-only to start with
+  def decode(text), do: {:ok, %{"type" => "class", "nodes" => [...], "edges" => [...]}}
+  def encode(_diagram), do: {:error, :read_only}
+end
+```
+
+The editor opens files of a read-only format with a banner and a "Save a copy as umlx
+JSON" button. Files of every format show up in the sidebar, with a badge for formats
+other than JSON. Renaming a file to another format's extension converts it, and the New
+diagram wizards (`umlx new --format ID`) let you pick among the formats that can be
+written.
 
 ## Security
 

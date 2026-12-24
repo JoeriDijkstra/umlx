@@ -541,7 +541,7 @@ export class Editor {
     const a = this.L.boxes.get(ed.from)
     const b = this.L.boxes.get(ed.to)
     if (!a || !b || !ed.points?.length) return
-    const pts = simplify(route(ed, a, b))
+    const pts = simplify(route(ed, a, b, this.L.obstacles))
     ed.points = pts.slice(1, -1).map(p => [p.x, p.y])
     if (!ed.points.length) delete ed.points
   }
@@ -589,7 +589,7 @@ export class Editor {
         const {id} = this.nodeAt(ev)
         target = id && (id !== from || Math.hypot(p.x - start.x, p.y - start.y) > 4) ? id : null
         this.highlight(target)
-        const tmp = target && target !== from ? route({from, to: target}, fb, this.L.boxes.get(target)) : null
+        const tmp = target && target !== from ? route({from, to: target}, fb, this.L.boxes.get(target), this.L.obstacles) : null
         const d = tmp ? tmp.map((q, i) => `${i ? "L" : "M"}${r(q.x)},${r(q.y)}`).join(" ") : `M${r(start.x)},${r(start.y)} L${r(p.x)},${r(p.y)}`
         this.drawOverlay(`<path class="temp-line" d="${d}" vector-effect="non-scaling-stroke"/>`)
       },

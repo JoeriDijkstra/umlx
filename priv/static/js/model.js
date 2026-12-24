@@ -232,6 +232,57 @@ export function normalize(doc) {
   doc.name ??= "Untitled"
   doc.nodes = Array.isArray(doc.nodes) ? doc.nodes.filter(n => n && n.id && NODE_KINDS[n.kind]) : []
   doc.edges = Array.isArray(doc.edges) ? doc.edges.filter(e => e && e.id && EDGE_KINDS[e.kind]) : []
+  // A format without positions (Mermaid, …) leaves x and y out: such nodes are laid
+  // out below what has a place already, by how they're connected: each group of
+  // connected nodes from its first node outwards, one row per step, so connectors run
+  // between rows. Lifelines of a sequence diagram go side by side.
+  const placed = doc.nodes.filter(n => Number.isFinite(n.x) && Number.isFinite(n.y))
+  const loose = doc.nodes.filter(n => !placed.includes(n))
+  if (loose.length) {
+    const size = n => sizeOf({...n, x: 0, y: 0})
+    let top = placed.length ? Math.max(...placed.map(n => n.y + size(n).h)) + GRID * 4 : GRID * 4
+    if (doc.type === "sequence") {
+      let x = GRID * 4
+      for (const n of loose) {
+        n.x = x
+        n.y = n.kind === "lifeline" ? GRID * 3 : top
+        x = snap(x + size(n).w + GRID * 6)
+      }
+    } else {
+      const ids = new Set(loose.map(n => n.id))
+      const next = new Map(loose.map(n => [n.id, []]))
+      for (const e of doc.edges) {
+        if (ids.has(e.from) && ids.has(e.to) && e.from !== e.to) next.get(e.from).push(e.to), next.get(e.to).push(e.from)
+      }
+      const byId = new Map(loose.map(n => [n.id, n]))
+      const seen = new Set()
+      for (const first of loose) {
+        if (seen.has(first.id)) continue
+        // One group: rows by distance from its first node.
+        const rows = []
+        let level = [first.id]
+        seen.add(first.id)
+        while (level.length) {
+          rows.push(level)
+          const below = []
+          for (const id of level) for (const m of next.get(id)) if (!seen.has(m)) seen.add(m), below.push(m)
+          level = below
+        }
+        for (const row of rows) {
+          const nodes = row.map(id => byId.get(id))
+          const widths = nodes.map(n => size(n).w)
+          const total = widths.reduce((a, b) => a + b, 0) + GRID * 4 * (nodes.length - 1)
+          let x = snap(GRID * 4 + Math.max(0, (GRID * 60 - total) / 2))
+          nodes.forEach((n, i) => {
+            n.x = x
+            n.y = top
+            x = snap(x + widths[i] + GRID * 4)
+          })
+          top = snap(top + Math.max(...nodes.map(n => size(n).h)) + GRID * 5)
+        }
+      }
+    }
+  }
   for (const n of doc.nodes) {
     n.x = Number(n.x) || 0
     n.y = Number(n.y) || 0

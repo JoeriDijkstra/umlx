@@ -14,6 +14,7 @@ defmodule Umlx.CLI do
     umlx new                       Create a diagram with a step-by-step wizard
     umlx new NAME [options]        Create a diagram file directly
     umlx list [DIR]                List the diagrams in DIR
+    umlx schema                    Print the JSON Schema of the .uml.json files
     umlx help | --version
 
   Options for serve:
@@ -24,6 +25,7 @@ defmodule Umlx.CLI do
     -t, --type TYPE    class (default), usecase, component, state, activity, sequence
     -d, --dir DIR      Where to put it (default: the current directory)
     -e, --example      Start from an example instead of an empty diagram
+    -f, --format ID    The file format (default: the first configured, json)
     -i, --wizard       Ask for everything (the default when no NAME is given)
 
   Diagrams are *.uml.json files: one per diagram, in DIR and its subfolders.
@@ -35,6 +37,7 @@ defmodule Umlx.CLI do
       ["serve" | rest] -> serve(rest)
       ["new" | rest] -> new(rest)
       ["list" | rest] -> list(rest)
+      ["schema" | _] -> say(File.read!(Umlx.schema_path()))
       [cmd | _] when cmd in ["help", "-h", "--help"] -> say(@help)
       [cmd | _] when cmd in ["version", "-v", "--version"] -> say("umlx #{@version}")
       rest -> serve(rest)
@@ -81,36 +84,52 @@ defmodule Umlx.CLI do
   defp new(args) do
     {opts, rest, invalid} =
       OptionParser.parse(args,
-        strict: [type: :string, dir: :string, example: :boolean, wizard: :boolean],
-        aliases: [t: :type, d: :dir, e: :example, i: :wizard]
+        strict: [
+          type: :string,
+          dir: :string,
+          example: :boolean,
+          wizard: :boolean,
+          format: :string
+        ],
+        aliases: [t: :type, d: :dir, e: :example, i: :wizard, f: :format]
       )
 
     with :ok <- check_invalid(invalid),
          {:ok, dir} <- dir(List.wrap(opts[:dir])) do
       type = opts[:type] || "class"
       template = if opts[:example], do: "example", else: "blank"
+      format = if opts[:format], do: Umlx.Formats.get(opts[:format]), else: Umlx.Formats.default()
 
       cond do
+        format == nil or not Umlx.Formats.writable?(format) ->
+          fail(
+            "unknown or read-only format #{opts[:format]}; use one of #{Enum.join(writable_ids(), ", ")}"
+          )
+
         rest == [] or opts[:wizard] ->
-          wizard(dir, Enum.join(rest, " "))
+          wizard(dir, Enum.join(rest, " "), opts[:format] && format)
 
         type not in Diagrams.types() ->
           fail("unknown type #{type}; use one of #{Enum.join(Diagrams.types(), ", ")}")
 
         true ->
           name = Enum.join(rest, " ")
+          file = Diagrams.file_name(name, format)
 
-          case Diagrams.create(Diagrams.file_name(name), type, name, template, dir) do
+          case Diagrams.create(file, type, name, template, dir) do
             {:ok, %{path: path}} -> say("Created #{Path.join(dir, path)}")
-            {:error, :exists} -> fail("#{Diagrams.file_name(name)} already exists")
+            {:error, :exists} -> fail("#{file} already exists")
             {:error, reason} -> fail(inspect(reason))
           end
       end
     end
   end
 
-  # `umlx new` without a name: asks for the type, name, folder and starting point.
-  defp wizard(dir, name) do
+  defp writable_ids, do: for(f <- Umlx.Formats.all(), Umlx.Formats.writable?(f), do: f.id())
+
+  # `umlx new` without a name: asks for the type, name, folder and starting point,
+  # and the format when there is more than one to pick from.
+  defp wizard(dir, name, format) do
     types = Umlx.Templates.types()
 
     IO.puts("""
@@ -129,9 +148,10 @@ defmodule Umlx.CLI do
          {:ok, name} <- ask_name(name, type),
          {:ok, folder} <-
            ask("  Folder, relative to #{Path.basename(dir)}/ (Enter for the top level)", ""),
-         {:ok, start} <- choose("  Start from  1) an empty diagram  2) an example", 2, 1) do
+         {:ok, start} <- choose("  Start from  1) an empty diagram  2) an example", 2, 1),
+         {:ok, format} <- ask_format(format) do
       template = if start == 2, do: "example", else: "blank"
-      path = folder |> String.trim("/") |> Path.join(Diagrams.file_name(name))
+      path = folder |> String.trim("/") |> Path.join(Diagrams.file_name(name, format))
 
       case Diagrams.create(path, type.id, name, template, dir) do
         {:ok, %{path: path}} ->
@@ -153,6 +173,24 @@ defmodule Umlx.CLI do
       end
     end
   end
+
+  defp ask_format(nil) do
+    case for f <- Umlx.Formats.all(), Umlx.Formats.writable?(f), do: f do
+      [only] ->
+        {:ok, only}
+
+      formats ->
+        list =
+          formats
+          |> Enum.with_index(1)
+          |> Enum.map_join("  ", fn {f, i} -> "#{i}) #{f.label()} (#{hd(f.extensions())})" end)
+
+        with {:ok, i} <- choose("  Format  #{list}", length(formats), 1),
+             do: {:ok, Enum.at(formats, i - 1)}
+    end
+  end
+
+  defp ask_format(format), do: {:ok, format}
 
   defp ask_name("", type) do
     case ask("  Name", type.label) do

@@ -25,7 +25,9 @@ defmodule Umlx.Watcher do
   @impl true
   def init(opts) do
     root = Keyword.fetch!(opts, :root)
-    {:ok, %{root: root, files: snapshot(root, %{})}, {:continue, :schedule}}
+
+    {:ok, %{root: root, files: snapshot(root, %{}), folders: Umlx.Diagrams.folders(root)},
+     {:continue, :schedule}}
   end
 
   @impl true
@@ -44,17 +46,19 @@ defmodule Umlx.Watcher do
 
   defp scan(%{root: root, files: old} = state) do
     new = snapshot(root, old)
+    folders = Umlx.Diagrams.folders(root)
 
     for {path, {_, _, version}} <- new,
         match?({_, _, v} when v != version, old[path]) do
       broadcast({:umlx, :changed, path, version})
     end
 
-    if Map.keys(new) != Map.keys(old) or tree_changed?(old, new) do
+    # Folders count too: an empty one shows in the tree.
+    if Map.keys(new) != Map.keys(old) or tree_changed?(old, new) or folders != state.folders do
       broadcast({:umlx, :tree})
     end
 
-    %{state | files: new}
+    %{state | files: new, folders: folders}
   end
 
   # A renamed diagram (its "name" in the JSON) changes the tree too.

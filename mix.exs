@@ -15,7 +15,9 @@ defmodule Umlx.MixProject do
   def application do
     [
       extra_applications: [:logger, :crypto],
-      mod: {Umlx.Application, []}
+      mod: {Umlx.Application, []},
+      # The diagram file formats (`Umlx.Format`), the first the default for new files.
+      env: [formats: [Umlx.Formats.JSON]]
     ]
   end
 
@@ -25,7 +27,8 @@ defmodule Umlx.MixProject do
       {:plug, "~> 1.16"},
       {:websock_adapter, "~> 0.5"},
       {:jason, "~> 1.4"},
-      {:burrito, "~> 1.0"}
+      {:burrito, "~> 1.0"},
+      {:ex_json_schema, "~> 0.11", only: :test}
     ]
   end
 
