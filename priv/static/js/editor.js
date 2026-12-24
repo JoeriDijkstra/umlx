@@ -205,7 +205,7 @@ export class Editor {
     this.root.style.backgroundPosition = `${x}px ${y}px`
     this.root.style.backgroundSize = `${GRID * k}px ${GRID * k}px`
     // Zoomed far out the dots crowd into a pattern: a plain background instead.
-    this.root.classList.toggle("no-dots", k < 0.3)
+    this.root.classList.toggle("no-dots", k < 0.5)
     this.root.querySelector("#zoom-level").textContent = `${Math.round(k * 100)}%`
     this.drawOverlay()
     this.drawMinimap()
