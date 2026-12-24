@@ -5,7 +5,7 @@ name: Release
 #   git tag v0.2.0 && git push origin v0.2.0
 #
 # This builds the binaries, publishes them as a GitHub release, and writes the formula
-# to JoeriDijkstra/homebrew-tap (with the HOMEBREW_TAP_TOKEN secret: a fine-grained
+# to JoeriDijkstra/homebrew-tools (with the HOMEBREW_TAP_TOKEN secret: a fine-grained
 # token with "Contents: read and write" on that repository only).
 on:
   push:
@@ -68,10 +68,10 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           if [ -z "$TOKEN" ]; then
-            echo "::warning::No HOMEBREW_TAP_TOKEN secret: update Formula/umlx.rb in JoeriDijkstra/homebrew-tap by hand (scripts/formula.sh)."
+            echo "::warning::No HOMEBREW_TAP_TOKEN secret: update Formula/umlx.rb in JoeriDijkstra/homebrew-tools by hand (scripts/formula.sh)."
             exit 0
           fi
-          git clone -q "https://x-access-token:$TOKEN@github.com/JoeriDijkstra/homebrew-tap.git" "$RUNNER_TEMP/tap"
+          git clone -q "https://x-access-token:$TOKEN@github.com/JoeriDijkstra/homebrew-tools.git" "$RUNNER_TEMP/tap"
           mkdir -p "$RUNNER_TEMP/tap/Formula"
           scripts/formula.sh "$VERSION" dist/checksums.txt > "$RUNNER_TEMP/tap/Formula/umlx.rb"
           cd "$RUNNER_TEMP/tap"

@@ -47,7 +47,7 @@ the page.
 2. builds every binary and packs them with a `checksums.txt` (`scripts/package.sh`);
 3. publishes them as a GitHub release;
 4. installs the release with `install.sh`, to check the script;
-5. writes `Formula/umlx.rb` to [JoeriDijkstra/homebrew-tap](https://github.com/JoeriDijkstra/homebrew-tap)
+5. writes `Formula/umlx.rb` to [JoeriDijkstra/homebrew-tools](https://github.com/JoeriDijkstra/homebrew-tools)
    (`scripts/formula.sh`).
 
 The last step needs a `HOMEBREW_TAP_TOKEN` repository secret: a fine-grained token with
@@ -56,5 +56,5 @@ goes out, and the workflow warns that the formula needs updating by hand:
 
 ```sh
 gh release download v0.2.0 -p checksums.txt
-scripts/formula.sh 0.2.0 checksums.txt > ../homebrew-tap/Formula/umlx.rb
+scripts/formula.sh 0.2.0 checksums.txt > ../homebrew-tools/Formula/umlx.rb
 ```

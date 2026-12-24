@@ -16,7 +16,7 @@ One binary, no accounts, no database.
 
 | How | Command |
 |---|---|
-| Homebrew (macOS, Linux) | `brew install JoeriDijkstra/tap/umlx` |
+| Homebrew (macOS, Linux) | `brew install JoeriDijkstra/tools/umlx` |
 | Install script (macOS, Linux) | `curl -fsSL https://raw.githubusercontent.com/JoeriDijkstra/umlx/main/install.sh \| sh` |
 | By hand (also Windows) | Download from [Releases](https://github.com/JoeriDijkstra/umlx/releases/latest) and put `umlx` on your `PATH` |
 

@@ -6,7 +6,7 @@ else to install.
 ## Homebrew
 
 ```sh
-brew install JoeriDijkstra/tap/umlx
+brew install JoeriDijkstra/tools/umlx
 ```
 
 `brew upgrade umlx` updates it.

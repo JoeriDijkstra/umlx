@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Prints the Homebrew formula for a release, from its checksums.txt:
 #
-#   scripts/formula.sh 0.2.0 dist/checksums.txt > ../homebrew-tap/Formula/umlx.rb
+#   scripts/formula.sh 0.2.0 dist/checksums.txt > ../homebrew-tools/Formula/umlx.rb
 #
-# The release workflow runs this and pushes the result to JoeriDijkstra/homebrew-tap.
+# The release workflow runs this and pushes the result to JoeriDijkstra/homebrew-tools.
 set -euo pipefail
 
 version="${1:?usage: scripts/formula.sh VERSION CHECKSUMS}"
@@ -26,7 +26,6 @@ cat <<EOF
 class Umlx < Formula
   desc "UML diagrams as JSON files, edited in a canvas editor in your browser"
   homepage "https://github.com/$repo"
-  version "$version"
   license "Unlicense"
 
   on_macos do
