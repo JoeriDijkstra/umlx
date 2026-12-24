@@ -15,14 +15,14 @@ jobs:
     env:
       MIX_ENV: test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: erlef/setup-beam@v1
         with:
           version-file: .tool-versions
           version-type: strict
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             deps
@@ -39,10 +39,10 @@ jobs:
     name: Check the editor's JavaScript
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
       # Parse every module (no build step, so this is what catches a syntax error), and
       # check that the JSON Schema is valid JSON.
       - run: for f in priv/static/js/*.js; do node --input-type=module --check < "$f" || exit 1; done
@@ -55,7 +55,7 @@ jobs:
     needs: test
     if: github.event_name == 'push'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-burrito
       - run: scripts/package.sh "0.0.0-dev"
       - name: Run the Linux binary
@@ -64,7 +64,7 @@ jobs:
           "$RUNNER_TEMP/umlx" --version
           "$RUNNER_TEMP/umlx" new "CI check" -t class -e -d "$RUNNER_TEMP/diagrams"
           "$RUNNER_TEMP/umlx" list "$RUNNER_TEMP/diagrams"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: umlx-binaries
           path: dist/

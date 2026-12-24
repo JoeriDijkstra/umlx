@@ -23,7 +23,7 @@ runs:
       shell: bash
       run: sudo apt-get update -qq && sudo apt-get install -y -qq xz-utils p7zip-full
 
-    - uses: actions/cache@v4
+    - uses: actions/cache@v6
       with:
         path: deps
         key: deps-prod-${{ runner.os }}-${{ hashFiles('.tool-versions', 'mix.lock') }}

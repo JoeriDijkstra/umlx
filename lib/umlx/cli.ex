@@ -95,7 +95,7 @@ defmodule Umlx.CLI do
       )
 
     with :ok <- check_invalid(invalid),
-         {:ok, dir} <- dir(List.wrap(opts[:dir])) do
+         {:ok, dir} <- new_dir(opts[:dir]) do
       type = opts[:type] || "class"
       template = if opts[:example], do: "example", else: "blank"
       format = if opts[:format], do: Umlx.Formats.get(opts[:format]), else: Umlx.Formats.default()
@@ -258,6 +258,20 @@ defmodule Umlx.CLI do
   end
 
   defp dir(_), do: fail("give one directory\n\n" <> @help)
+
+  # Where `new` puts a diagram: made when it isn't there yet.
+  defp new_dir(nil), do: dir([])
+
+  defp new_dir(dir) do
+    full = Path.expand(dir)
+
+    cond do
+      File.dir?(full) -> {:ok, full}
+      File.exists?(full) -> fail("#{full} is not a directory")
+      File.mkdir_p(full) == :ok -> {:ok, full}
+      true -> fail("could not make #{full}")
+    end
+  end
 
   defp check_invalid([]), do: :ok
   defp check_invalid([{flag, _} | _]), do: fail("unknown option #{flag}\n\n" <> @help)

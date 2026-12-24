@@ -27,6 +27,7 @@ class Umlx < Formula
   desc "UML diagrams as JSON files, edited in a canvas editor in your browser"
   homepage "https://github.com/$repo"
   version "$version"
+  license "Unlicense"
 
   on_macos do
     if Hardware::CPU.arm?
