@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "type": "class",
+  "name": "Order model",
+  "nodes": [
+    {
+      "id": "c1",
+      "kind": "class",
+      "x": 96,
+      "y": 64,
+      "name": "Customer",
+      "attributes": [
+        "- id: UUID",
+        "- name: String",
+        "- email: String"
+      ],
+      "methods": [
+        "+ placeOrder(items: Item[]): Order"
+      ]
+    },
+    {
+      "id": "c2",
+      "kind": "class",
+      "x": 512,
+      "y": 64,
+      "name": "Order",
+      "attributes": [
+        "- id: UUID",
+        "- placedAt: DateTime",
+        "- status: OrderStatus"
+      ],
+      "methods": [
+        "+ total(): Money",
+        "+ cancel(): void"
+      ]
+    },
+    {
+      "id": "c3",
+      "kind": "class",
+      "x": 512,
+      "y": 352,
+      "name": "OrderLine",
+      "attributes": [
+        "- quantity: int",
+        "- price: Money"
+      ],
+      "methods": []
+    },
+    {
+      "id": "c4",
+      "kind": "enum",
+      "x": 912,
+      "y": 64,
+      "name": "OrderStatus",
+      "attributes": [
+        "PLACED",
+        "PAID",
+        "SHIPPED",
+        "CANCELLED"
+      ]
+    },
+    {
+      "id": "c5",
+      "kind": "interface",
+      "x": 96,
+      "y": 352,
+      "name": "Payable",
+      "methods": [
+        "+ pay(amount: Money): Receipt"
+      ]
+    },
+    {
+      "id": "c6",
+      "kind": "note",
+      "x": 912,
+      "y": 352,
+      "text": "Totals are computed,\nnever stored."
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "kind": "association",
+      "from": "c1",
+      "to": "c2",
+      "label": "places",
+      "fromLabel": "1",
+      "toLabel": "0..*"
+    },
+    {
+      "id": "e2",
+      "kind": "composition",
+      "from": "c2",
+      "to": "c3",
+      "fromLabel": "1",
+      "toLabel": "1..*"
+    },
+    {
+      "id": "e3",
+      "kind": "directed",
+      "from": "c2",
+      "to": "c4"
+    },
+    {
+      "id": "e4",
+      "kind": "realization",
+      "from": "c2",
+      "to": "c5"
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>umlx</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script>
+    // The theme before anything paints: the saved choice, else the system's.
+    document.documentElement.dataset.theme =
+      localStorage.getItem("umlx.theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+  </script>
+  <script type="module" src="/assets/js/main.js"></script>
+</head>
+<body class="studio">
+  <div id="app">
+    <nav id="sidebar">
+      <div class="brand">
+        <img src="/assets/favicon.svg" alt="" class="size-5">
+        <span class="font-semibold">umlx</span>
+        <button id="theme-toggle" class="panel-icon ml-auto" title="Light or dark" aria-label="Light or dark"></button>
+      </div>
+      <button id="new-diagram" class="btn btn-primary btn-sm w-full" type="button"></button>
+      <div class="search">
+        <span data-icon="magnifying-glass" class="text-muted"></span>
+        <input id="filter" type="search" placeholder="Find a diagram" autocomplete="off" spellcheck="false">
+      </div>
+      <h1 class="heading">Diagrams <span id="file-count" class="ml-auto"></span></h1>
+      <div id="tree" class="thin-scroll"></div>
+      <footer id="root-path" class="select-text" title="The folder being served"></footer>
+    </nav>
+
+    <main id="main">
+      <header id="topbar" hidden>
+        <input id="doc-name" class="title-input" spellcheck="false" aria-label="Diagram name">
+        <span id="doc-type" class="badge"></span>
+        <span id="save-state" class="save-state"></span>
+        <div class="grow"></div>
+        <div id="edge-kinds" class="seg" role="radiogroup" aria-label="New connectors are"></div>
+        <div class="sep"></div>
+        <button id="undo" class="btn btn-ghost btn-xs btn-square" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+        <button id="redo" class="btn btn-ghost btn-xs btn-square" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"></button>
+        <div class="sep"></div>
+        <button id="export" class="btn btn-ghost btn-xs" title="Export" popovertarget="export-menu"></button>
+        <button id="help" class="btn btn-ghost btn-xs btn-square" title="Shortcuts (?)" aria-label="Shortcuts"></button>
+      </header>
+
+      <div id="banner" hidden></div>
+
+      <div id="workspace">
+        <div id="canvas" class="canvas dots" tabindex="-1" hidden>
+          <svg id="svg" xmlns="http://www.w3.org/2000/svg">
+            <style id="diagram-css"></style>
+            <g id="viewport"><g id="scene"></g><g id="overlay"></g></g>
+          </svg>
+          <div id="palette" class="dock thin-scroll" aria-label="Shapes"></div>
+          <div class="canvas-controls">
+            <button class="btn btn-ghost btn-xs btn-square" data-zoom="out" title="Zoom out (-)" aria-label="Zoom out"></button>
+            <button class="btn btn-ghost btn-xs zoom-level" data-zoom="reset" title="Actual size (0)"><span id="zoom-level">100%</span></button>
+            <button class="btn btn-ghost btn-xs btn-square" data-zoom="in" title="Zoom in (+)" aria-label="Zoom in"></button>
+            <button class="btn btn-ghost btn-xs btn-square" data-zoom="fit" title="Centre everything (1)" aria-label="Centre everything"></button>
+            <button class="btn btn-ghost btn-xs btn-square" id="minimap-toggle" title="Overview map (M)" aria-label="Overview map"></button>
+          </div>
+          <div id="minimap" hidden><svg id="minimap-svg"></svg></div>
+          <div id="hint" class="hint"></div>
+          <div id="canvas-empty" class="canvas-empty" hidden></div>
+        </div>
+
+        <aside id="inspector" class="panel" hidden></aside>
+
+        <section id="welcome">
+          <div class="welcome-card">
+            <img src="/assets/favicon.svg" alt="" class="size-10">
+            <h2>UML diagrams, as files</h2>
+            <p class="text-muted">Every diagram is a <code>.uml.json</code> file in this folder: open one on the left, or start a new one.</p>
+            <button id="welcome-new" class="btn btn-primary btn-sm" type="button"></button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div id="add-menu" class="menu-pop add-menu" popover="manual">
+    <input type="text" placeholder="Add a shape…" autocomplete="off" spellcheck="false">
+    <div class="menu-list thin-scroll" role="listbox"></div>
+    <p data-none class="menu-none" hidden>Nothing matches</p>
+  </div>
+  <div id="context-menu" class="menu-pop context-menu" popover="manual" role="menu"></div>
+  <div id="export-menu" class="menu-pop" popover role="menu">
+    <button class="menu-item" data-export="svg"></button>
+    <button class="menu-item" data-export="png"></button>
+    <button class="menu-item" data-export="png-transparent"></button>
+  </div>
+
+  <dialog id="wizard" class="modal"></dialog>
+  <dialog id="help-dialog" class="modal"></dialog>
+  <dialog id="confirm" class="modal"></dialog>
+  <div id="toasts"></div>
+  <textarea id="inline-editor" class="inline-editor" spellcheck="false" hidden></textarea>
+</body>
+</html>

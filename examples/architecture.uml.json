@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "type": "component",
+  "name": "Architecture",
+  "nodes": [
+    {
+      "id": "k1",
+      "kind": "component",
+      "x": 96,
+      "y": 96,
+      "name": "Web app"
+    },
+    {
+      "id": "k2",
+      "kind": "component",
+      "x": 448,
+      "y": 96,
+      "name": "Order service"
+    },
+    {
+      "id": "k3",
+      "kind": "iface",
+      "x": 336,
+      "y": 112,
+      "name": "REST"
+    },
+    {
+      "id": "k4",
+      "kind": "database",
+      "x": 480,
+      "y": 320,
+      "name": "Orders DB"
+    },
+    {
+      "id": "k5",
+      "kind": "component",
+      "x": 800,
+      "y": 96,
+      "name": "Payments"
+    },
+    {
+      "id": "k6",
+      "kind": "node",
+      "x": 784,
+      "y": 288,
+      "name": "Message bus"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "kind": "dependency",
+      "from": "k1",
+      "to": "k3"
+    },
+    {
+      "id": "e2",
+      "kind": "association",
+      "from": "k3",
+      "to": "k2"
+    },
+    {
+      "id": "e3",
+      "kind": "dependency",
+      "from": "k2",
+      "to": "k4",
+      "label": "SQL"
+    },
+    {
+      "id": "e4",
+      "kind": "dependency",
+      "from": "k2",
+      "to": "k5"
+    },
+    {
+      "id": "e5",
+      "kind": "dependency",
+      "from": "k2",
+      "to": "k6",
+      "label": "events"
+    }
+  ]
+}

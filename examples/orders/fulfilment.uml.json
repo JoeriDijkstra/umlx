@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "type": "activity",
+  "name": "Fulfilment",
+  "nodes": [
+    {
+      "id": "a0",
+      "kind": "initial",
+      "x": 352,
+      "y": 32
+    },
+    {
+      "id": "a1",
+      "kind": "action",
+      "x": 288,
+      "y": 112,
+      "name": "Receive order"
+    },
+    {
+      "id": "a2",
+      "kind": "decision",
+      "x": 352,
+      "y": 224
+    },
+    {
+      "id": "a3",
+      "kind": "action",
+      "x": 496,
+      "y": 216,
+      "name": "Reject order"
+    },
+    {
+      "id": "a4",
+      "kind": "fork",
+      "x": 256,
+      "y": 336,
+      "w": 256
+    },
+    {
+      "id": "a5",
+      "kind": "action",
+      "x": 192,
+      "y": 416,
+      "name": "Pack items"
+    },
+    {
+      "id": "a6",
+      "kind": "action",
+      "x": 448,
+      "y": 416,
+      "name": "Charge card"
+    },
+    {
+      "id": "a7",
+      "kind": "fork",
+      "x": 256,
+      "y": 528,
+      "w": 256
+    },
+    {
+      "id": "a8",
+      "kind": "action",
+      "x": 288,
+      "y": 592,
+      "name": "Ship"
+    },
+    {
+      "id": "a9",
+      "kind": "final",
+      "x": 352,
+      "y": 704
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "kind": "transition",
+      "from": "a0",
+      "to": "a1"
+    },
+    {
+      "id": "e2",
+      "kind": "transition",
+      "from": "a1",
+      "to": "a2"
+    },
+    {
+      "id": "e3",
+      "kind": "transition",
+      "from": "a2",
+      "to": "a3",
+      "label": "[out of stock]"
+    },
+    {
+      "id": "e4",
+      "kind": "transition",
+      "from": "a2",
+      "to": "a4",
+      "label": "[in stock]"
+    },
+    {
+      "id": "e5",
+      "kind": "transition",
+      "from": "a4",
+      "to": "a5"
+    },
+    {
+      "id": "e6",
+      "kind": "transition",
+      "from": "a4",
+      "to": "a6"
+    },
+    {
+      "id": "e7",
+      "kind": "transition",
+      "from": "a5",
+      "to": "a7"
+    },
+    {
+      "id": "e8",
+      "kind": "transition",
+      "from": "a6",
+      "to": "a7"
+    },
+    {
+      "id": "e9",
+      "kind": "transition",
+      "from": "a7",
+      "to": "a8"
+    },
+    {
+      "id": "e10",
+      "kind": "transition",
+      "from": "a8",
+      "to": "a9"
+    }
+  ]
+}

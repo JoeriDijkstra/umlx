@@ -1,0 +1,270 @@
+defmodule Umlx.CLI do
+  @moduledoc "The `umlx` command."
+
+  alias Umlx.Diagrams
+
+  @version Mix.Project.config()[:version]
+  @default_port 4848
+
+  @help """
+  umlx #{@version}: UML diagrams as JSON files, edited in your browser.
+
+  Usage:
+    umlx [serve] [DIR] [options]   Edit the diagrams in DIR (default: the current directory)
+    umlx new                       Create a diagram with a step-by-step wizard
+    umlx new NAME [options]        Create a diagram file directly
+    umlx list [DIR]                List the diagrams in DIR
+    umlx help | --version
+
+  Options for serve:
+    -p, --port PORT    Port to listen on (default #{@default_port}, or the next free one)
+    --no-open          Don't open the browser
+
+  Options for new:
+    -t, --type TYPE    class (default), usecase, component, state, activity, sequence
+    -d, --dir DIR      Where to put it (default: the current directory)
+    -e, --example      Start from an example instead of an empty diagram
+    -i, --wizard       Ask for everything (the default when no NAME is given)
+
+  Diagrams are *.uml.json files: one per diagram, in DIR and its subfolders.
+  """
+
+  @doc "Runs the command. Returns `:serve` when the server is left running, else `:halt`."
+  def main(argv) do
+    case argv do
+      ["serve" | rest] -> serve(rest)
+      ["new" | rest] -> new(rest)
+      ["list" | rest] -> list(rest)
+      [cmd | _] when cmd in ["help", "-h", "--help"] -> say(@help)
+      [cmd | _] when cmd in ["version", "-v", "--version"] -> say("umlx #{@version}")
+      rest -> serve(rest)
+    end
+  end
+
+  defp serve(args) do
+    {opts, rest, invalid} =
+      OptionParser.parse(args, strict: [port: :integer, open: :boolean], aliases: [p: :port])
+
+    with :ok <- check_invalid(invalid),
+         {:ok, dir} <- dir(rest) do
+      start_server(dir, opts, nil)
+    end
+  end
+
+  # `diagram`: the path of one to open in the browser at once.
+  defp start_server(dir, opts, diagram) do
+    port = opts[:port] || @default_port
+    fixed = opts[:port] != nil
+
+    case Umlx.Server.start(dir, port, fixed) do
+      {:ok, port} ->
+        base = "http://localhost:#{port}"
+        url = if diagram, do: base <> "/#" <> URI.encode(diagram), else: base
+        count = length(Diagrams.list(dir))
+
+        IO.puts("""
+
+          #{IO.ANSI.bright()}umlx#{IO.ANSI.reset()} is serving #{dir}
+          #{count} diagram#{if count == 1, do: "", else: "s"} · #{IO.ANSI.cyan()}#{url}#{IO.ANSI.reset()}
+
+          Press Ctrl+C to stop.
+        """)
+
+        if Keyword.get(opts, :open, true), do: open_browser(url)
+        :serve
+
+      {:error, reason} ->
+        fail("could not start the server: #{inspect(reason)}")
+    end
+  end
+
+  defp new(args) do
+    {opts, rest, invalid} =
+      OptionParser.parse(args,
+        strict: [type: :string, dir: :string, example: :boolean, wizard: :boolean],
+        aliases: [t: :type, d: :dir, e: :example, i: :wizard]
+      )
+
+    with :ok <- check_invalid(invalid),
+         {:ok, dir} <- dir(List.wrap(opts[:dir])) do
+      type = opts[:type] || "class"
+      template = if opts[:example], do: "example", else: "blank"
+
+      cond do
+        rest == [] or opts[:wizard] ->
+          wizard(dir, Enum.join(rest, " "))
+
+        type not in Diagrams.types() ->
+          fail("unknown type #{type}; use one of #{Enum.join(Diagrams.types(), ", ")}")
+
+        true ->
+          name = Enum.join(rest, " ")
+
+          case Diagrams.create(Diagrams.file_name(name), type, name, template, dir) do
+            {:ok, %{path: path}} -> say("Created #{Path.join(dir, path)}")
+            {:error, :exists} -> fail("#{Diagrams.file_name(name)} already exists")
+            {:error, reason} -> fail(inspect(reason))
+          end
+      end
+    end
+  end
+
+  # `umlx new` without a name: asks for the type, name, folder and starting point.
+  defp wizard(dir, name) do
+    types = Umlx.Templates.types()
+
+    IO.puts("""
+
+      #{IO.ANSI.bright()}New UML diagram#{IO.ANSI.reset()} in #{dir}
+    """)
+
+    for {t, i} <- Enum.with_index(types, 1) do
+      IO.puts(
+        "    #{i}) #{String.pad_trailing(t.label, 18)} #{IO.ANSI.faint()}#{t.about}#{IO.ANSI.reset()}"
+      )
+    end
+
+    with {:ok, i} <- choose("\n  Kind of diagram", length(types), 1),
+         type = Enum.at(types, i - 1),
+         {:ok, name} <- ask_name(name, type),
+         {:ok, folder} <-
+           ask("  Folder, relative to #{Path.basename(dir)}/ (Enter for the top level)", ""),
+         {:ok, start} <- choose("  Start from  1) an empty diagram  2) an example", 2, 1) do
+      template = if start == 2, do: "example", else: "blank"
+      path = folder |> String.trim("/") |> Path.join(Diagrams.file_name(name))
+
+      case Diagrams.create(path, type.id, name, template, dir) do
+        {:ok, %{path: path}} ->
+          IO.puts("\n  #{IO.ANSI.green()}✓#{IO.ANSI.reset()} Created #{Path.join(dir, path)}")
+
+          case ask("  Open it in the editor now? [Y/n]", "y") do
+            {:ok, yes} when yes in ["y", "Y", "yes"] -> start_server(dir, [], path)
+            _ -> say("  Open it later with: umlx serve #{dir}")
+          end
+
+        {:error, :exists} ->
+          fail("#{path} already exists")
+
+        {:error, :bad_path} ->
+          fail("#{path} is not a valid place for a diagram")
+
+        {:error, reason} ->
+          fail(inspect(reason))
+      end
+    end
+  end
+
+  defp ask_name("", type) do
+    case ask("  Name", type.label) do
+      {:ok, ""} -> {:ok, type.label}
+      other -> other
+    end
+  end
+
+  defp ask_name(name, _type), do: {:ok, name}
+
+  defp ask(prompt, default) do
+    hint = if default in ["", "y"], do: "", else: " (#{default})"
+
+    case IO.gets(prompt <> hint <> ": ") do
+      answer when is_binary(answer) ->
+        case String.trim(answer) do
+          "" -> {:ok, default}
+          answer -> {:ok, answer}
+        end
+
+      _ ->
+        fail("no input; give a name instead: umlx new NAME")
+    end
+  end
+
+  defp choose(prompt, max, default) do
+    with {:ok, answer} <- ask(prompt <> " [1-#{max}]", to_string(default)) do
+      case Integer.parse(to_string(answer)) do
+        {n, ""} when n in 1..max//1 ->
+          {:ok, n}
+
+        _ ->
+          IO.puts("  Pick a number from 1 to #{max}.")
+          choose(prompt, max, default)
+      end
+    end
+  end
+
+  defp list(args) do
+    with {:ok, dir} <- dir(args) do
+      case Diagrams.list(dir) do
+        [] ->
+          say("No diagrams in #{dir}. Create one with: umlx new NAME")
+
+        files ->
+          width = files |> Enum.map(&String.length(&1.path)) |> Enum.max()
+
+          for f <- files do
+            IO.puts(
+              "#{String.pad_trailing(f.path, width)}  #{String.pad_trailing(f.type, 9)}  #{f.name}"
+            )
+          end
+
+          :halt
+      end
+    end
+  end
+
+  defp dir([]), do: dir(["."])
+
+  defp dir([dir]) do
+    dir = Path.expand(dir)
+
+    if File.dir?(dir), do: {:ok, dir}, else: fail("#{dir} is not a directory")
+  end
+
+  defp dir(_), do: fail("give one directory\n\n" <> @help)
+
+  defp check_invalid([]), do: :ok
+  defp check_invalid([{flag, _} | _]), do: fail("unknown option #{flag}\n\n" <> @help)
+
+  defp say(text) do
+    IO.puts(text)
+    :halt
+  end
+
+  defp fail(text) do
+    IO.puts(:stderr, "umlx: " <> text)
+    {:error, 1}
+  end
+
+  # Best effort; the URL is printed either way.
+  defp open_browser(url) do
+    cmd =
+      cond do
+        System.get_env("WSL_DISTRO_NAME") && System.find_executable("wslview") ->
+          {"wslview", [url]}
+
+        System.get_env("WSL_DISTRO_NAME") && System.find_executable("cmd.exe") ->
+          {"cmd.exe", ["/c", "start", url]}
+
+        match?({:win32, _}, :os.type()) ->
+          {"cmd", ["/c", "start", url]}
+
+        match?({:unix, :darwin}, :os.type()) ->
+          {"open", [url]}
+
+        System.find_executable("xdg-open") ->
+          {"xdg-open", [url]}
+
+        true ->
+          nil
+      end
+
+    with {exe, args} <- cmd do
+      spawn(fn ->
+        try do
+          System.cmd(exe, args, stderr_to_stdout: true)
+        rescue
+          _ -> :ok
+        end
+      end)
+    end
+  end
+end

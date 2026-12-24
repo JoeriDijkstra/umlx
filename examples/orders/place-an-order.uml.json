@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "type": "sequence",
+  "name": "Place an order",
+  "nodes": [
+    {
+      "id": "p1",
+      "kind": "lifeline",
+      "x": 96,
+      "y": 48,
+      "name": "Customer",
+      "shape": "actor"
+    },
+    {
+      "id": "p2",
+      "kind": "lifeline",
+      "x": 336,
+      "y": 48,
+      "name": "Web app",
+      "shape": "box"
+    },
+    {
+      "id": "p3",
+      "kind": "lifeline",
+      "x": 576,
+      "y": 48,
+      "name": "Order service",
+      "shape": "box"
+    },
+    {
+      "id": "p4",
+      "kind": "lifeline",
+      "x": 816,
+      "y": 48,
+      "name": "Database",
+      "shape": "database"
+    },
+    {
+      "id": "f1",
+      "kind": "fragment",
+      "x": 304,
+      "y": 368,
+      "w": 576,
+      "h": 128,
+      "name": "alt",
+      "text": "[in stock]"
+    }
+  ],
+  "edges": [
+    {
+      "id": "m1",
+      "kind": "sync",
+      "from": "p1",
+      "to": "p2",
+      "label": "place order",
+      "y": 176
+    },
+    {
+      "id": "m2",
+      "kind": "sync",
+      "from": "p2",
+      "to": "p3",
+      "label": "createOrder(items)",
+      "y": 224
+    },
+    {
+      "id": "m3",
+      "kind": "sync",
+      "from": "p3",
+      "to": "p4",
+      "label": "INSERT order",
+      "y": 272
+    },
+    {
+      "id": "m4",
+      "kind": "reply",
+      "from": "p4",
+      "to": "p3",
+      "label": "id",
+      "y": 320
+    },
+    {
+      "id": "m5",
+      "kind": "async",
+      "from": "p3",
+      "to": "p3",
+      "label": "reserve stock",
+      "y": 416
+    },
+    {
+      "id": "m6",
+      "kind": "reply",
+      "from": "p3",
+      "to": "p2",
+      "label": "order",
+      "y": 544
+    },
+    {
+      "id": "m7",
+      "kind": "reply",
+      "from": "p2",
+      "to": "p1",
+      "label": "confirmation",
+      "y": 592
+    }
+  ]
+}

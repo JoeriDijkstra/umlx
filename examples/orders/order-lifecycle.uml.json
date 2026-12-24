@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "type": "state",
+  "name": "Order lifecycle",
+  "nodes": [
+    {
+      "id": "s0",
+      "kind": "initial",
+      "x": 112,
+      "y": 128
+    },
+    {
+      "id": "s1",
+      "kind": "state",
+      "x": 224,
+      "y": 112,
+      "name": "Draft"
+    },
+    {
+      "id": "s2",
+      "kind": "state",
+      "x": 480,
+      "y": 112,
+      "name": "Submitted",
+      "attributes": [
+        "entry / notify reviewer"
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "choice",
+      "x": 768,
+      "y": 128
+    },
+    {
+      "id": "s4",
+      "kind": "state",
+      "x": 864,
+      "y": 32,
+      "name": "Approved"
+    },
+    {
+      "id": "s5",
+      "kind": "state",
+      "x": 864,
+      "y": 224,
+      "name": "Rejected"
+    },
+    {
+      "id": "s6",
+      "kind": "final",
+      "x": 1104,
+      "y": 128
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "kind": "transition",
+      "from": "s0",
+      "to": "s1"
+    },
+    {
+      "id": "e2",
+      "kind": "transition",
+      "from": "s1",
+      "to": "s2",
+      "label": "submit"
+    },
+    {
+      "id": "e3",
+      "kind": "transition",
+      "from": "s2",
+      "to": "s3",
+      "label": "review"
+    },
+    {
+      "id": "e4",
+      "kind": "transition",
+      "from": "s3",
+      "to": "s4",
+      "label": "[ok]"
+    },
+    {
+      "id": "e5",
+      "kind": "transition",
+      "from": "s3",
+      "to": "s5",
+      "label": "[not ok]"
+    },
+    {
+      "id": "e6",
+      "kind": "transition",
+      "from": "s5",
+      "to": "s1",
+      "label": "revise",
+      "points": [
+        [
+          912,
+          336
+        ],
+        [
+          304,
+          336
+        ]
+      ]
+    },
+    {
+      "id": "e7",
+      "kind": "transition",
+      "from": "s4",
+      "to": "s6"
+    }
+  ]
+}

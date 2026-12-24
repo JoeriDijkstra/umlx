@@ -1,0 +1,1332 @@
+// The canvas: a pannable, zoomable SVG of one diagram, after bedrock's Canvas hook.
+//
+//   drag the canvas / scroll       pan          ctrl+scroll, pinch      zoom at the pointer
+//   shift+drag the canvas          select       drag a node's dots      connect
+//   drag a connector's segment     bend it      double-click            edit text / add
+//
+// The editor owns the document while it is open; every change goes through
+// `commit` (undo history, redraw, and `onchange`, which saves).
+
+import {EDGE_KINDS, FREE_KINDS, GRID, LINE, NODE_KINDS, TYPES, boxOf, isFrame, newNode, normalize, sizeOf, snap, typeOf, uid} from "./model.js"
+import {contains, intersects, r, route, simplify} from "./geometry.js"
+import {DIAGRAM_CSS, esc, kindPreview, layout, lifelineX, renderScene} from "./render.js"
+import {icon} from "./icons.js"
+
+const MIN_K = 0.1
+const MAX_K = 4
+const HISTORY = 300
+const MSG_GRID = GRID / 2
+
+const typing = el => el && (el.closest?.("input, textarea, select, [contenteditable]") || el.isContentEditable)
+
+export class Editor {
+  constructor(root, callbacks) {
+    this.root = root
+    this.svg = root.querySelector("#svg")
+    this.viewport = root.querySelector("#viewport")
+    this.scene = root.querySelector("#scene")
+    this.overlay = root.querySelector("#overlay")
+    this.palette = root.querySelector("#palette")
+    this.cb = callbacks
+    this.view = {x: 0, y: 0, k: 1}
+    this.sel = new Set()
+    this.undoStack = []
+    this.redoStack = []
+    this.doc = null
+    this.minimap = localStorage.getItem("umlx.minimap") === "1"
+    root.querySelector("#diagram-css").textContent = DIAGRAM_CSS
+
+    this.menu = document.getElementById("add-menu")
+    this.ctxMenu = document.getElementById("context-menu")
+    this.inline = document.getElementById("inline-editor")
+
+    root.addEventListener("pointerdown", e => this.down(e))
+    root.addEventListener("wheel", e => this.wheel(e), {passive: false})
+    root.addEventListener("dblclick", e => this.dblclick(e))
+    root.addEventListener("contextmenu", e => this.contextmenu(e))
+    root.addEventListener("click", e => {
+      const z = e.target.closest("[data-zoom]")?.dataset.zoom
+      if (z) this.zoom(z)
+      if (e.target.closest("#minimap-toggle")) this.toggleMinimap()
+    })
+    document.addEventListener("keydown", e => this.keydown(e))
+    document.addEventListener("keyup", e => {
+      if (e.key === " ") (this.space = false), this.root.classList.remove("panning")
+    })
+    document.addEventListener("copy", e => this.copy(e))
+    document.addEventListener("cut", e => this.copy(e, true))
+    document.addEventListener("paste", e => this.paste(e))
+    new ResizeObserver(() => this.doc && this.drawMinimap()).observe(root)
+    this.setUpMenus()
+    this.setUpMinimap()
+    this.setUpInline()
+  }
+
+  // --- Loading and state -----------------------------------------------------------
+
+  // `keep`: the same diagram again (reloaded from disk): keep the view and selection.
+  load(doc, {keep = false} = {}) {
+    this.cancelInline()
+    this.doc = normalize(doc)
+    this.edgeKind = typeOf(this.doc).edges.includes(this.edgeKind) ? this.edgeKind : typeOf(this.doc).edges[0]
+    if (!keep) {
+      this.sel = new Set()
+      this.undoStack = []
+      this.redoStack = []
+    } else {
+      const ids = new Set([...this.doc.nodes, ...this.doc.edges].map(x => x.id))
+      this.sel = new Set([...this.sel].filter(id => ids.has(id)))
+    }
+    this.buildPalette()
+    this.root.querySelector("#hint").textContent =
+      this.doc.type === "sequence"
+        ? "Drag between lifelines to send a message · Shift+drag to select · Ctrl+scroll to zoom"
+        : "Drag to pan · Shift+drag to select · Ctrl+scroll to zoom · Drag a shape's dots to connect"
+    this.root.querySelector("#minimap").hidden = !this.minimap
+    this.render()
+    if (!keep) requestAnimationFrame(() => this.zoom("fit"))
+    this.emitSelection()
+    this.emitHistory()
+  }
+
+  get type() {
+    return typeOf(this.doc)
+  }
+
+  node(id) {
+    return this.doc.nodes.find(n => n.id === id)
+  }
+
+  edge(id) {
+    return this.doc.edges.find(e => e.id === id)
+  }
+
+  snapshot() {
+    return JSON.stringify(this.doc)
+  }
+
+  // Records the state before a change. `key`: changes with the same key in a row
+  // (typing in a field, nudging) are one step.
+  commit(before, key) {
+    if (before === this.snapshot()) return this.render()
+    const now = Date.now()
+    if (!(key && this.lastKey === key && now - this.lastAt < 1500)) {
+      this.undoStack.push(before)
+      if (this.undoStack.length > HISTORY) this.undoStack.shift()
+    }
+    this.lastKey = key
+    this.lastAt = now
+    this.redoStack = []
+    this.changed()
+  }
+
+  change(fn, key) {
+    const before = this.snapshot()
+    fn()
+    this.commit(before, key)
+  }
+
+  changed() {
+    this.render()
+    this.emitSelection()
+    this.emitHistory()
+    this.cb.onchange?.(this.doc)
+  }
+
+  undo() {
+    if (!this.undoStack.length) return
+    this.redoStack.push(this.snapshot())
+    this.restore(this.undoStack.pop())
+  }
+
+  redo() {
+    if (!this.redoStack.length) return
+    this.undoStack.push(this.snapshot())
+    this.restore(this.redoStack.pop())
+  }
+
+  restore(json) {
+    this.cancelInline()
+    this.doc = JSON.parse(json)
+    const ids = new Set([...this.doc.nodes, ...this.doc.edges].map(x => x.id))
+    this.sel = new Set([...this.sel].filter(id => ids.has(id)))
+    this.lastKey = null
+    this.changed()
+  }
+
+  emitHistory() {
+    this.cb.onhistory?.(this.undoStack.length > 0, this.redoStack.length > 0)
+  }
+
+  emitSelection() {
+    this.cb.onselect?.([...this.sel])
+  }
+
+  select(ids, add = false) {
+    this.sel = add ? new Set([...this.sel, ...ids]) : new Set(ids)
+    this.render()
+    this.emitSelection()
+  }
+
+  setEdgeKind(kind) {
+    this.edgeKind = kind
+    const edges = [...this.sel].map(id => this.edge(id)).filter(Boolean)
+    if (edges.length) this.change(() => edges.forEach(e => (e.kind = kind)))
+  }
+
+  // --- Drawing -----------------------------------------------------------------------
+
+  render() {
+    if (this.frame) return
+    this.frame = requestAnimationFrame(() => {
+      this.frame = null
+      this.draw()
+    })
+  }
+
+  draw() {
+    if (!this.doc) return
+    this.L = layout(this.doc)
+    this.scene.innerHTML = renderScene(this.doc, this.L, {sel: this.sel})
+    this.drawOverlay()
+    this.drawMinimap()
+    this.root.querySelector("#canvas-empty").hidden = this.doc.nodes.length > 0
+  }
+
+  applyView() {
+    const {x, y, k} = this.view
+    this.viewport.setAttribute("transform", `translate(${r(x)},${r(y)}) scale(${k})`)
+    this.root.style.backgroundPosition = `${x}px ${y}px`
+    this.root.style.backgroundSize = `${GRID * k}px ${GRID * k}px`
+    this.root.querySelector("#zoom-level").textContent = `${Math.round(k * 100)}%`
+    this.drawOverlay()
+    this.drawMinimap()
+    if (!this.inline.hidden) this.placeInline()
+  }
+
+  // Selection outlines and handles, kept the same size on screen at any zoom.
+  drawOverlay(extra = "") {
+    if (!this.L) return
+    const s = 1 / this.view.k
+    let out = ""
+    const selNodes = [...this.sel].map(id => this.node(id)).filter(Boolean)
+    const selEdges = [...this.sel].map(id => this.edge(id)).filter(Boolean)
+    for (const n of selNodes) {
+      const b = this.L.boxes.get(n.id)
+      if (!b) continue
+      const p = 4 * s
+      out += `<rect class="sel-box" x="${r(b.x - p)}" y="${r(b.y - p)}" width="${r(b.w + p * 2)}" height="${r(b.h + p * 2)}" vector-effect="non-scaling-stroke"/>`
+      if (selNodes.length === 1 && !NODE_KINDS[n.kind].fixed && n.kind !== "lifeline") {
+        const h = 9 * s
+        out += `<rect class="handle handle-resize" data-handle="resize" data-id="${esc(n.id)}" x="${r(b.x + b.w - h / 2)}" y="${r(b.y + b.h - h / 2)}" width="${r(h)}" height="${r(h)}" rx="${r(2 * s)}" vector-effect="non-scaling-stroke"/>`
+      }
+    }
+    if (selEdges.length === 1 && selNodes.length === 0) {
+      const e = selEdges[0]
+      const pts = this.L.routes.get(e.id)
+      if (pts && this.doc.type !== "sequence") {
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i]
+          const b = pts[i + 1]
+          const len = Math.abs(b.x - a.x) + Math.abs(b.y - a.y)
+          if (len < 20 * s || e.from === e.to) continue
+          const horiz = Math.abs(a.y - b.y) < 0.5
+          const [w, h] = horiz ? [16 * s, 7 * s] : [7 * s, 16 * s]
+          out += `<rect class="handle handle-seg-${horiz ? "h" : "v"}" data-handle="seg" data-id="${esc(e.id)}" data-i="${i}" x="${r((a.x + b.x) / 2 - w / 2)}" y="${r((a.y + b.y) / 2 - h / 2)}" width="${r(w)}" height="${r(h)}" rx="${r(3 * s)}" vector-effect="non-scaling-stroke"/>`
+        }
+        for (const [end, p] of [["from", pts[0]], ["to", pts[pts.length - 1]]]) {
+          out += `<circle class="handle handle-end" data-handle="end" data-end="${end}" data-id="${esc(e.id)}" cx="${r(p.x)}" cy="${r(p.y)}" r="${r(4.5 * s)}" vector-effect="non-scaling-stroke"/>`
+        }
+      } else if (pts) {
+        const m = {x: (pts[0].x + pts[pts.length - 1].x) / 2 + (e.from === e.to ? 44 : 0), y: pts[0].y}
+        const w = 16 * s
+        out += `<rect class="handle handle-msg" data-handle="msg" data-id="${esc(e.id)}" x="${r(m.x - w / 2)}" y="${r(m.y - 3.5 * s)}" width="${r(w)}" height="${r(7 * s)}" rx="${r(3 * s)}" vector-effect="non-scaling-stroke"/>`
+      }
+    }
+    this.overlay.innerHTML = out + extra
+  }
+
+  // --- Coordinates and view ------------------------------------------------------------
+
+  point(e) {
+    const rect = this.root.getBoundingClientRect()
+    return {x: (e.clientX - rect.left - this.view.x) / this.view.k, y: (e.clientY - rect.top - this.view.y) / this.view.k}
+  }
+
+  screen(p) {
+    const rect = this.root.getBoundingClientRect()
+    return {x: rect.left + this.view.x + p.x * this.view.k, y: rect.top + this.view.y + p.y * this.view.k}
+  }
+
+  center() {
+    const {width, height} = this.root.getBoundingClientRect()
+    return {x: (width / 2 - this.view.x) / this.view.k, y: (height / 2 - this.view.y) / this.view.k}
+  }
+
+  scale(k, px, py) {
+    k = Math.min(MAX_K, Math.max(MIN_K, k))
+    this.view.x = px - ((px - this.view.x) * k) / this.view.k
+    this.view.y = py - ((py - this.view.y) * k) / this.view.k
+    this.view.k = k
+    this.applyView()
+  }
+
+  bounds(ids) {
+    if (!this.L) this.L = layout(this.doc)
+    const boxes = [...this.L.boxes.entries()].filter(([id]) => !ids || ids.has(id)).map(([, b]) => b)
+    const pts = [...this.L.routes.entries()].filter(([id]) => !ids || ids.has(id)).flatMap(([, p]) => p)
+    if (this.L.seq && !ids) pts.push({x: 0, y: this.L.seq.bottom})
+    if (!boxes.length && !pts.length) return null
+    const xs = [...boxes.flatMap(b => [b.x, b.x + b.w]), ...pts.map(p => p.x)]
+    const ys = [...boxes.flatMap(b => [b.y, b.y + b.h]), ...pts.map(p => p.y)]
+    const l = Math.min(...xs) - 24
+    const t = Math.min(...ys) - 24
+    return {x: l, y: t, w: Math.max(...xs) + 24 - l, h: Math.max(...ys) + 24 - t}
+  }
+
+  // in, out (around the middle), reset (100%), fit (everything), selection.
+  zoom(how) {
+    const {width: W, height: H} = this.root.getBoundingClientRect()
+    if (how === "in" || how === "out" || how === "reset") {
+      return this.scale(how === "reset" ? 1 : this.view.k * (how === "in" ? 1.25 : 0.8), W / 2, H / 2)
+    }
+    const b = this.bounds(how === "selection" && this.sel.size ? this.sel : null)
+    if (!b) this.view = {x: W / 2 - 200, y: H / 2 - 150, k: 1}
+    else {
+      const left = this.palette.offsetWidth + 24
+      const avail = W - left - 24
+      const k = Math.min(how === "selection" ? 2 : 1, Math.max(MIN_K, Math.min(avail / b.w, (H - 72) / b.h)))
+      this.view = {k, x: left + (avail - b.w * k) / 2 - b.x * k, y: (H - b.h * k) / 2 - b.y * k}
+    }
+    this.applyView()
+  }
+
+  wheel(e) {
+    if (e.target.closest(".dock, .canvas-controls, #minimap")) return
+    e.preventDefault()
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
+    if (e.ctrlKey || e.metaKey) {
+      const rect = this.root.getBoundingClientRect()
+      // A wheel notch is ~100px, a pinch a few: both a comfortable step.
+      const d = Math.max(-60, Math.min(60, e.deltaY * unit))
+      this.scale(this.view.k * Math.exp(-d * 0.006), e.clientX - rect.left, e.clientY - rect.top)
+    } else {
+      // A mouse wheel with shift scrolls sideways.
+      const [dx, dy] = e.shiftKey && !e.deltaX ? [e.deltaY, 0] : [e.deltaX, e.deltaY]
+      this.view.x -= dx * unit
+      this.view.y -= dy * unit
+      this.applyView()
+    }
+  }
+
+  // --- Pointer ---------------------------------------------------------------------------
+
+  track(move, up, cursor) {
+    if (cursor) this.root.classList.add(cursor)
+    const mv = e => move(e)
+    const done = e => {
+      window.removeEventListener("pointermove", mv)
+      window.removeEventListener("pointerup", done)
+      window.removeEventListener("pointercancel", done)
+      if (cursor) this.root.classList.remove(cursor)
+      this.dragging = null
+      up(e)
+    }
+    window.addEventListener("pointermove", mv)
+    window.addEventListener("pointerup", done)
+    window.addEventListener("pointercancel", done)
+  }
+
+  down(e) {
+    if (!this.doc || e.target.closest(".dock, .canvas-controls, #minimap")) return
+    if (!this.inline.hidden) this.commitInline()
+    this.hideMenus()
+    this.root.focus({preventScroll: true})
+    if (e.button === 1 || (e.button === 0 && this.space)) return this.pan(e)
+    if (e.button !== 0) return
+    const t = e.target
+    const handle = t.closest("[data-handle]")
+    if (handle) {
+      const {id, i, end} = handle.dataset
+      if (handle.dataset.handle === "resize") return this.resize(e, this.node(id))
+      if (handle.dataset.handle === "seg") return this.segment(e, this.edge(id), Number(i))
+      if (handle.dataset.handle === "end") return this.reconnect(e, this.edge(id), end)
+      if (handle.dataset.handle === "msg") return this.moveMessage(e, this.edge(id))
+    }
+    const port = t.closest("[data-port]")
+    if (port) return this.connect(e, port.dataset.port)
+    const lifeline = t.closest("[data-lifeline]")
+    if (lifeline) return this.message(e, lifeline.dataset.lifeline)
+    const nodeEl = t.closest("[data-node]")
+    if (nodeEl) return this.pressNode(e, nodeEl.dataset.node)
+    const edgeEl = t.closest("[data-edge]")
+    if (edgeEl) return this.pressEdge(e, edgeEl.dataset.edge)
+    if (e.shiftKey || e.ctrlKey || e.metaKey) return this.marquee(e)
+    this.pan(e, true)
+  }
+
+  pan(e, clickClears = false) {
+    e.preventDefault()
+    const start = {...this.view}
+    let moved = false
+    this.track(
+      ev => {
+        if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 3) return
+        moved = true
+        this.view.x = start.x + ev.clientX - e.clientX
+        this.view.y = start.y + ev.clientY - e.clientY
+        this.applyView()
+      },
+      () => {
+        if (!moved && clickClears && this.sel.size) this.select([])
+      },
+      "panning"
+    )
+  }
+
+  marquee(e) {
+    e.preventDefault()
+    const a = this.point(e)
+    const base = new Set(this.sel)
+    this.track(
+      ev => {
+        const b = this.point(ev)
+        const box = {x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y)}
+        const ids = new Set(base)
+        for (const n of this.doc.nodes) {
+          const nb = this.L.boxes.get(n.id)
+          if (isFrame(n) ? contains(box, nb) : intersects(box, nb)) ids.add(n.id)
+        }
+        for (const ed of this.doc.edges) {
+          const pts = this.L.routes.get(ed.id)
+          if (!pts) continue
+          if (this.doc.type === "sequence" ? pts.some(p => intersects(box, {x: p.x, y: p.y, w: 1, h: 1})) : ids.has(ed.from) && ids.has(ed.to)) ids.add(ed.id)
+        }
+        this.sel = ids
+        this.scene.innerHTML = renderScene(this.doc, this.L, {sel: this.sel})
+        this.drawOverlay(`<rect class="marquee" x="${r(box.x)}" y="${r(box.y)}" width="${r(box.w)}" height="${r(box.h)}" vector-effect="non-scaling-stroke"/>`)
+      },
+      () => {
+        this.drawOverlay()
+        this.emitSelection()
+      }
+    )
+  }
+
+  pressNode(e, id) {
+    e.preventDefault()
+    const toggle = e.shiftKey || e.ctrlKey || e.metaKey
+    const wasSelected = this.sel.has(id)
+    if (toggle) {
+      if (wasSelected) {
+        this.sel.delete(id)
+        return this.select([...this.sel])
+      }
+      this.sel.add(id)
+    } else if (!wasSelected) this.sel = new Set([id])
+    this.render()
+    this.emitSelection()
+
+    // What moves: the selected nodes, and what lies inside the selected frames.
+    const moving = new Map()
+    const L = this.L || layout(this.doc)
+    for (const sid of this.sel) {
+      const n = this.node(sid)
+      if (!n) continue
+      moving.set(n.id, n)
+      if (isFrame(n)) {
+        const fb = L.boxes.get(n.id)
+        for (const m of this.doc.nodes) if (m !== n && contains(fb, L.boxes.get(m.id))) moving.set(m.id, m)
+      }
+    }
+    const origin = new Map([...moving.values()].map(n => [n.id, {x: n.x, y: n.y}]))
+    const bends = this.doc.edges
+      .filter(ed => ed.points?.length && moving.has(ed.from) && moving.has(ed.to))
+      .map(ed => [ed, ed.points.map(p => [...p])])
+    const lead = this.node(id)
+    const leadAt = {x: lead.x, y: lead.y}
+    const before = this.snapshot()
+    const seq = this.doc.type === "sequence"
+    let moved = false
+
+    this.track(
+      ev => {
+        const dxs = ev.clientX - e.clientX
+        const dys = ev.clientY - e.clientY
+        if (!moved && Math.hypot(dxs, dys) < 4) return
+        moved = true
+        this.dragging = true
+        const free = ev.altKey
+        const dx = snap(leadAt.x + dxs / this.view.k, !free) - leadAt.x
+        const dy = snap(leadAt.y + dys / this.view.k, !free) - leadAt.y
+        for (const n of moving.values()) {
+          const o = origin.get(n.id)
+          n.x = o.x + dx
+          if (!(seq && n.kind === "lifeline")) n.y = o.y + dy
+        }
+        for (const [ed, pts] of bends) ed.points = pts.map(([x, y]) => [x + dx, y + dy])
+        this.draw()
+      },
+      () => {
+        if (moved) this.commit(before)
+        else if (!toggle && wasSelected && this.sel.size > 1) this.select([id])
+      },
+      "dragging"
+    )
+  }
+
+  pressEdge(e, id) {
+    e.preventDefault()
+    const ed = this.edge(id)
+    if (e.shiftKey || e.ctrlKey || e.metaKey) {
+      this.sel.has(id) ? this.sel.delete(id) : this.sel.add(id)
+      return this.select([...this.sel])
+    }
+    if (!this.sel.has(id) || this.sel.size > 1) this.select([id])
+    if (this.doc.type === "sequence") return this.moveMessage(e, ed)
+    // Pressing a segment and dragging moves that segment.
+    const pts = this.L?.routes.get(id)
+    if (!pts || ed.from === ed.to) return
+    const p = this.point(e)
+    let best = 0
+    let bestD = Infinity
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i]
+      const b = pts[i + 1]
+      const d = Math.abs(a.y - b.y) < 0.5 ? Math.abs(p.y - a.y) + Math.max(0, Math.min(a.x, b.x) - p.x, p.x - Math.max(a.x, b.x)) : Math.abs(p.x - a.x) + Math.max(0, Math.min(a.y, b.y) - p.y, p.y - Math.max(a.y, b.y))
+      if (d < bestD) (bestD = d), (best = i)
+    }
+    this.segment(e, ed, best)
+  }
+
+  // Moves segment i of a connector square to itself; the route keeps bend points.
+  segment(e, ed, i) {
+    e.preventDefault()
+    const route0 = this.L.routes.get(ed.id).map(p => ({...p}))
+    const F = route0.map(p => ({...p}))
+    let a = i
+    let b = i + 1
+    if (a === 0) {
+      F.unshift({...F[0]})
+      a++
+      b++
+    }
+    if (b === F.length - 1) F.push({...F[F.length - 1]})
+    const horiz = Math.abs(F[a].y - F[b].y) < 0.5
+    const start = horiz ? F[a].y : F[a].x
+    const before = this.snapshot()
+    let moved = false
+    this.track(
+      ev => {
+        const d = horiz ? (ev.clientY - e.clientY) / this.view.k : (ev.clientX - e.clientX) / this.view.k
+        if (!moved && Math.abs(d * this.view.k) < 3) return
+        moved = true
+        const v = snap(start + d, !ev.altKey)
+        if (horiz) F[a].y = F[b].y = v
+        else F[a].x = F[b].x = v
+        ed.points = F.slice(1, -1).map(p => [p.x, p.y])
+        this.draw()
+      },
+      () => {
+        if (!moved) return
+        this.tidyPoints(ed)
+        this.commit(before)
+      },
+      "dragging"
+    )
+  }
+
+  // Drops bend points that no longer bend anything.
+  tidyPoints(ed) {
+    const a = this.L.boxes.get(ed.from)
+    const b = this.L.boxes.get(ed.to)
+    if (!a || !b || !ed.points?.length) return
+    const pts = simplify(route(ed, a, b))
+    ed.points = pts.slice(1, -1).map(p => [p.x, p.y])
+    if (!ed.points.length) delete ed.points
+  }
+
+  resize(e, n) {
+    e.preventDefault()
+    const b = this.L.boxes.get(n.id)
+    const before = this.snapshot()
+    const orig = {w: b.w, h: b.h}
+    this.track(
+      ev => {
+        n.w = Math.max(8, snap(orig.w + (ev.clientX - e.clientX) / this.view.k, !ev.altKey))
+        n.h = Math.max(8, snap(orig.h + (ev.clientY - e.clientY) / this.view.k, !ev.altKey))
+        this.draw()
+      },
+      () => {
+        // Back to fitting its text when it's no bigger than that.
+        const fit = sizeOf({...n, w: 0, h: 0})
+        if (n.w <= fit.w) delete n.w
+        if (n.h <= fit.h) delete n.h
+        this.commit(before)
+      },
+      "dragging"
+    )
+  }
+
+  nodeAt(ev) {
+    const el = document.elementFromPoint(ev.clientX, ev.clientY)
+    const id = el?.closest("[data-node]")?.dataset.node || el?.closest("[data-lifeline]")?.dataset.lifeline
+    return {id, inCanvas: !!el && this.root.contains(el) && !el.closest(".dock, .canvas-controls, #minimap")}
+  }
+
+  // A new connector from a node's dot: let go on a node to connect, or on the canvas
+  // to pick a new node to connect to.
+  connect(e, from) {
+    e.preventDefault()
+    const fb = this.L.boxes.get(from)
+    const start = {x: fb.x + fb.w / 2, y: fb.y + fb.h / 2}
+    let target = null
+    let moved = false
+    this.track(
+      ev => {
+        moved = true
+        const p = this.point(ev)
+        const {id} = this.nodeAt(ev)
+        target = id && (id !== from || Math.hypot(p.x - start.x, p.y - start.y) > 4) ? id : null
+        this.highlight(target)
+        const tmp = target && target !== from ? route({from, to: target}, fb, this.L.boxes.get(target)) : null
+        const d = tmp ? tmp.map((q, i) => `${i ? "L" : "M"}${r(q.x)},${r(q.y)}`).join(" ") : `M${r(start.x)},${r(start.y)} L${r(p.x)},${r(p.y)}`
+        this.drawOverlay(`<path class="temp-line" d="${d}" vector-effect="non-scaling-stroke"/>`)
+      },
+      ev => {
+        this.highlight(null)
+        this.drawOverlay()
+        if (!moved) return
+        const {id, inCanvas} = this.nodeAt(ev)
+        if (id && this.node(id)) {
+          this.addEdge(from, id)
+        } else if (inCanvas) {
+          this.openAddMenu(ev.clientX, ev.clientY, {from})
+          this.drawOverlay(`<path class="temp-line" d="M${r(start.x)},${r(start.y)} L${r(this.point(ev).x)},${r(this.point(ev).y)}" vector-effect="non-scaling-stroke"/>`)
+        }
+      },
+      "connecting"
+    )
+  }
+
+  addEdge(from, to, extra = {}) {
+    const ed = {id: uid(this.doc, "e"), kind: this.edgeKind, from, to, ...extra}
+    this.change(() => this.doc.edges.push(ed))
+    this.select([ed.id])
+    return ed
+  }
+
+  highlight(id) {
+    this.scene.querySelectorAll(".drop-target").forEach(el => el.classList.remove("drop-target"))
+    if (id) this.scene.querySelector(`[data-node="${CSS.escape(id)}"]`)?.classList.add("drop-target")
+  }
+
+  // Moves one end of a connector to another node.
+  reconnect(e, ed, end) {
+    e.preventDefault()
+    const pts = this.L.routes.get(ed.id)
+    const fixed = end === "from" ? pts[pts.length - 1] : pts[0]
+    this.track(
+      ev => {
+        const p = this.point(ev)
+        const {id} = this.nodeAt(ev)
+        this.highlight(id)
+        this.drawOverlay(`<path class="temp-line" d="M${r(fixed.x)},${r(fixed.y)} L${r(p.x)},${r(p.y)}" vector-effect="non-scaling-stroke"/>`)
+      },
+      ev => {
+        this.highlight(null)
+        const {id} = this.nodeAt(ev)
+        if (id && this.node(id) && id !== ed[end]) {
+          this.change(() => {
+            ed[end] = id
+            delete ed.points
+          })
+        } else this.drawOverlay()
+      },
+      "connecting"
+    )
+  }
+
+  // Sequence diagrams: drag from one lifeline to another to send a message.
+  message(e, from) {
+    e.preventDefault()
+    const fb = this.L.boxes.get(from)
+    const x1 = lifelineX(fb)
+    const y = snap(this.point(e).y, true)
+    const yy = Math.max(fb.y + fb.h + MSG_GRID, Math.round(this.point(e).y / MSG_GRID) * MSG_GRID)
+    let moved = false
+    this.track(
+      ev => {
+        const p = this.point(ev)
+        if (!moved && Math.abs(p.x - x1) * this.view.k < 6) return
+        moved = true
+        const {id} = this.nodeAt(ev)
+        this.highlight(id)
+        this.drawOverlay(`<path class="temp-line" d="M${r(x1)},${r(yy)} L${r(p.x)},${r(yy)}" vector-effect="non-scaling-stroke"/>`)
+      },
+      ev => {
+        this.highlight(null)
+        this.drawOverlay()
+        if (!moved) return this.select([from])
+        const {id} = this.nodeAt(ev)
+        const to = id && this.node(id)?.kind === "lifeline" ? id : null
+        if (to) {
+          const kind = this.type.edges.includes(this.edgeKind) ? this.edgeKind : "sync"
+          this.addEdge(from, to, {kind, label: to === from ? "self" : "message()", y: yy})
+          requestAnimationFrame(() => this.editEdge(this.doc.edges[this.doc.edges.length - 1].id))
+        }
+      },
+      "connecting"
+    )
+    void y
+  }
+
+  moveMessage(e, ed) {
+    e.preventDefault()
+    const start = ed.y || 0
+    const before = this.snapshot()
+    let moved = false
+    this.track(
+      ev => {
+        const d = (ev.clientY - e.clientY) / this.view.k
+        if (!moved && Math.abs(d * this.view.k) < 3) return
+        moved = true
+        const a = this.L.boxes.get(ed.from)
+        ed.y = Math.max(a ? a.y + a.h + MSG_GRID : 0, Math.round((start + d) / MSG_GRID) * MSG_GRID)
+        this.draw()
+      },
+      () => moved && this.commit(before),
+      "dragging"
+    )
+  }
+
+  // --- Adding --------------------------------------------------------------------------
+
+  addNode(kind, at, connectFrom) {
+    const n = newNode(this.doc, kind, at.x, at.y)
+    const s = sizeOf(n)
+    // Placed with its middle where it was asked for.
+    n.x = snap(at.x - s.w / 2)
+    n.y = snap(at.y - (connectFrom ? 0 : s.h / 2))
+    if (this.doc.type === "sequence" && kind === "lifeline") {
+      const heads = this.doc.nodes.filter(m => m.kind === "lifeline")
+      n.y = heads.length ? Math.min(...heads.map(m => m.y)) : 48
+      n.name = `Participant ${heads.length + 1}`
+    }
+    const before = this.snapshot()
+    this.doc.nodes.push(n)
+    const ids = [n.id]
+    if (connectFrom) {
+      const ed = {id: uid(this.doc, "e"), kind: this.edgeKind, from: connectFrom, to: n.id}
+      this.doc.edges.push(ed)
+    }
+    this.sel = new Set(ids)
+    this.commit(before)
+    return n
+  }
+
+  buildPalette() {
+    const kinds = this.type.nodes
+    this.palette.innerHTML =
+      `<h3 class="heading">Shapes</h3>` +
+      kinds
+        .map(k => `<button class="tile" type="button" data-kind="${k}" title="${esc(NODE_KINDS[k].label)}: click to add, or drag onto the canvas">${kindPreview(k)}<span>${esc(NODE_KINDS[k].label)}</span></button>`)
+        .join("")
+    this.palette.onpointerdown = e => {
+      const tile = e.target.closest("[data-kind]")
+      if (!tile || e.button !== 0) return
+      e.preventDefault()
+      e.stopPropagation()
+      const kind = tile.dataset.kind
+      let ghost = null
+      this.track(
+        ev => {
+          if (!ghost && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return
+          if (!ghost) {
+            ghost = document.createElement("div")
+            ghost.className = "tile"
+            ghost.style.cssText = "position:fixed;z-index:70;pointer-events:none;opacity:.85;background:var(--base-100);box-shadow:var(--shadow)"
+            ghost.innerHTML = tile.innerHTML
+            document.body.append(ghost)
+          }
+          ghost.style.left = `${ev.clientX - 36}px`
+          ghost.style.top = `${ev.clientY - 24}px`
+        },
+        ev => {
+          if (!ghost) return this.addNode(kind, this.center())
+          ghost.remove()
+          const {inCanvas} = this.nodeAt(ev)
+          if (inCanvas) this.addNode(kind, this.point(ev))
+        }
+      )
+    }
+  }
+
+  // --- Menus -----------------------------------------------------------------------------
+
+  setUpMenus() {
+    const input = this.menu.querySelector("input")
+    const items = () => [...this.menu.querySelectorAll("[data-add]")]
+    const shown = () => items().filter(o => !o.hidden)
+    const pick = o => items().forEach(x => x.setAttribute("aria-selected", x === o))
+    input.addEventListener("input", () => {
+      const q = input.value.trim().toLowerCase()
+      for (const o of items()) o.hidden = !o.dataset.label.toLowerCase().includes(q)
+      for (const g of this.menu.querySelectorAll(".menu-group")) {
+        let el = g.nextElementSibling
+        let any = false
+        while (el && !el.classList.contains("menu-group")) (any ||= !el.hidden), (el = el.nextElementSibling)
+        g.hidden = !any
+      }
+      this.menu.querySelector("[data-none]").hidden = shown().length > 0
+      pick(shown()[0])
+    })
+    input.addEventListener("keydown", e => {
+      const list = shown()
+      const at = list.findIndex(o => o.getAttribute("aria-selected") === "true")
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault()
+        const next = list[(at + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length]
+        pick(next)
+        next?.scrollIntoView({block: "nearest"})
+      } else if (e.key === "Enter" && list[at]) {
+        e.preventDefault()
+        this.pickAdd(list[at].dataset.add)
+      } else if (e.key === "Escape") this.hideMenus()
+    })
+    this.menu.addEventListener("pointermove", e => {
+      const o = e.target.closest("[data-add]")
+      if (o) pick(o)
+    })
+    this.menu.addEventListener("click", e => {
+      const o = e.target.closest("[data-add]")
+      if (o) this.pickAdd(o.dataset.add)
+    })
+    this.ctxMenu.addEventListener("click", e => {
+      const item = e.target.closest("[data-act]")
+      if (!item) return
+      this.hideMenus()
+      this.act(item.dataset.act, item.dataset.arg)
+    })
+    const outside = e => {
+      if (e.type === "keydown" && e.key !== "Escape") return
+      for (const m of [this.menu, this.ctxMenu]) {
+        if (m.matches(":popover-open") && (e.type === "keydown" || !m.contains(e.target))) {
+          m.hidePopover()
+          if (m === this.menu) this.drawOverlay()
+        }
+      }
+    }
+    document.addEventListener("pointerdown", outside, true)
+    document.addEventListener("keydown", outside, true)
+  }
+
+  hideMenus() {
+    for (const m of [this.menu, this.ctxMenu]) if (m.matches(":popover-open")) m.hidePopover()
+  }
+
+  place(menu, x, y) {
+    menu.showPopover()
+    const {width, height} = menu.getBoundingClientRect()
+    menu.style.left = `${Math.max(4, Math.min(x, innerWidth - width - 4))}px`
+    menu.style.top = `${Math.max(4, Math.min(y, innerHeight - height - 4))}px`
+  }
+
+  openAddMenu(clientX, clientY, {from} = {}) {
+    this.adding = {at: this.point({clientX, clientY}), from}
+    const own = this.type.nodes
+    const others = this.doc.type === "sequence" ? [] : FREE_KINDS.filter(k => !own.includes(k))
+    const item = k => `<button class="menu-item" data-add="${k}" data-label="${esc(NODE_KINDS[k].label)}" role="option">${kindPreview(k).replace("<svg ", '<svg class="mini" ')}${esc(NODE_KINDS[k].label)}</button>`
+    this.menu.querySelector(".menu-list").innerHTML =
+      `<div class="menu-group">${esc(this.type.label)}</div>${own.map(item).join("")}` +
+      (others.length ? `<div class="menu-group">Other shapes</div>${others.map(item).join("")}` : "")
+    const input = this.menu.querySelector("input")
+    input.value = ""
+    input.dispatchEvent(new Event("input"))
+    this.place(this.menu, clientX, clientY)
+    input.focus()
+  }
+
+  pickAdd(kind) {
+    const {at, from} = this.adding
+    this.menu.hidePopover()
+    this.drawOverlay()
+    const n = this.addNode(kind, at, from)
+    if (NODE_KINDS[kind].fields.includes("name") || kind === "note") requestAnimationFrame(() => this.editNode(n.id))
+  }
+
+  contextmenu(e) {
+    if (!this.doc || e.target.closest(".dock, .canvas-controls, #minimap")) return
+    e.preventDefault()
+    const nodeEl = e.target.closest("[data-node]")
+    const edgeEl = e.target.closest("[data-edge]")
+    const id = nodeEl?.dataset.node || edgeEl?.dataset.edge
+    if (id && !this.sel.has(id)) this.select([id])
+    const item = (act, label, keys = "", arg = "", cls = "") =>
+      `<button class="menu-item ${cls}" data-act="${act}" data-arg="${esc(arg)}" role="menuitem">${label}<span class="kbd-hint">${keys}</span></button>`
+    const sep = `<div class="menu-sep"></div>`
+    let html = ""
+    if (nodeEl) {
+      const n = this.node(id)
+      if (NODE_KINDS[n.kind].fields.length) html += item("edit", "Edit text", "Enter")
+      html += item("duplicate", "Duplicate", "Ctrl+D") + item("copy", "Copy", "Ctrl+C")
+      html += sep + item("front", "Bring to front") + item("back", "Send to back")
+      if (isFrame(n)) html += item("contents", "Select what's inside")
+      html += sep + item("delete", "Delete", "Del", "", "danger")
+    } else if (edgeEl) {
+      const ed = this.edge(id)
+      html += item("edit", "Edit label", "Enter")
+      html += sep + this.type.edges.map(k => item("kind", `${k === ed.kind ? "✓ " : ""}${EDGE_KINDS[k].label}`, "", k)).join("")
+      html += sep + item("reverse", "Reverse direction")
+      if (ed.points?.length) html += item("straighten", "Reset route")
+      html += sep + item("delete", "Delete", "Del", "", "danger")
+    } else {
+      this.adding = {at: this.point(e)}
+      html += item("add", "Add shape…", "Double-click")
+      html += item("paste", "Paste here", "Ctrl+V", "", this.clipboard ? "" : "")
+      html += sep + item("all", "Select all", "Ctrl+A") + item("fit", "Centre everything", "1")
+    }
+    this.ctxMenu.innerHTML = html
+    this.ctxAt = {clientX: e.clientX, clientY: e.clientY}
+    this.place(this.ctxMenu, e.clientX, e.clientY)
+  }
+
+  act(act, arg) {
+    const ids = [...this.sel]
+    switch (act) {
+      case "edit":
+        return this.editSelected()
+      case "duplicate":
+        return this.duplicate()
+      case "copy":
+        return document.execCommand("copy")
+      case "paste":
+        if (this.clipboard) this.pasteData(this.clipboard, this.adding?.at)
+        return
+      case "delete":
+        return this.deleteSelection()
+      case "front":
+      case "back":
+        return this.change(() => {
+          const moving = this.doc.nodes.filter(n => this.sel.has(n.id))
+          const rest = this.doc.nodes.filter(n => !this.sel.has(n.id))
+          this.doc.nodes = act === "front" ? [...rest, ...moving] : [...moving, ...rest]
+        })
+      case "contents": {
+        const fb = this.L.boxes.get(ids[0])
+        return this.select(this.doc.nodes.filter(m => m.id !== ids[0] && contains(fb, this.L.boxes.get(m.id))).map(m => m.id))
+      }
+      case "kind":
+        return this.change(() => ids.forEach(id => this.edge(id) && (this.edge(id).kind = arg)))
+      case "reverse":
+        return this.change(() =>
+          ids.forEach(id => {
+            const ed = this.edge(id)
+            if (!ed) return
+            ;[ed.from, ed.to] = [ed.to, ed.from]
+            ;[ed.fromLabel, ed.toLabel] = [ed.toLabel, ed.fromLabel]
+            if (!ed.fromLabel) delete ed.fromLabel
+            if (!ed.toLabel) delete ed.toLabel
+            if (ed.points) ed.points.reverse()
+          })
+        )
+      case "straighten":
+        return this.change(() => ids.forEach(id => this.edge(id) && delete this.edge(id).points))
+      case "add":
+        return this.openAddMenu(this.ctxAt.clientX, this.ctxAt.clientY)
+      case "all":
+        return this.select([...this.doc.nodes, ...this.doc.edges].map(x => x.id))
+      case "fit":
+        return this.zoom("fit")
+    }
+  }
+
+  dblclick(e) {
+    if (!this.doc || e.target.closest(".dock, .canvas-controls, #minimap, [data-handle]")) return
+    const nodeEl = e.target.closest("[data-node]")
+    const edgeEl = e.target.closest("[data-edge]")
+    if (nodeEl) return this.editNode(nodeEl.dataset.node, e.target.closest("[data-part]")?.dataset.part)
+    if (edgeEl) return this.editEdge(edgeEl.dataset.edge)
+    if (e.target.closest("[data-lifeline]")) return
+    this.openAddMenu(e.clientX, e.clientY)
+  }
+
+  // --- Inline text editing -----------------------------------------------------------------
+
+  setUpInline() {
+    const ta = this.inline
+    ta.addEventListener("input", () => {
+      this.applyInline(ta.value)
+      this.sizeInline()
+    })
+    ta.addEventListener("keydown", e => {
+      e.stopPropagation()
+      const list = this.editing?.multi
+      if (e.key === "Escape") {
+        e.preventDefault()
+        this.cancelInline()
+      } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey || (!list && !e.shiftKey))) {
+        e.preventDefault()
+        this.commitInline()
+      } else if (e.key === "Tab") {
+        e.preventDefault()
+        const {id, part} = this.editing
+        const n = this.node(id)
+        this.commitInline()
+        if (n) {
+          const parts = this.partsOf(n)
+          const next = parts[(parts.indexOf(part) + (e.shiftKey ? parts.length - 1 : 1)) % parts.length]
+          if (next && next !== part) this.editNode(id, next)
+        }
+      }
+    })
+    ta.addEventListener("blur", () => this.editing && this.commitInline())
+  }
+
+  partsOf(n) {
+    const f = NODE_KINDS[n.kind].fields
+    return ["name", "attributes", "methods", "text"].filter(p => f.includes(p))
+  }
+
+  editSelected() {
+    const id = [...this.sel][0]
+    if (!id) return
+    this.node(id) ? this.editNode(id) : this.editEdge(id)
+  }
+
+  editNode(id, part) {
+    const n = this.node(id)
+    if (!n) return
+    const parts = this.partsOf(n)
+    if (!parts.length) return
+    if (!parts.includes(part)) part = parts[0]
+    // A fragment's guard sits in `text`, its operator in `name`.
+    const value = Array.isArray(n[part]) ? n[part].join("\n") : n[part] ?? ""
+    const multi = part === "attributes" || part === "methods" || part === "text"
+    this.startInline({id, part, multi, value, bold: part === "name" && !["actor", "usecase", "action", "iface", "lifeline", "fragment"].includes(n.kind)})
+  }
+
+  editEdge(id) {
+    const ed = this.edge(id)
+    if (!ed) return
+    this.select([id])
+    this.startInline({id, part: "label", multi: false, value: ed.label || "", edge: true})
+  }
+
+  startInline(editing) {
+    this.cancelInline()
+    this.editing = {...editing, before: this.snapshot()}
+    if (!this.sel.has(editing.id)) this.select([editing.id])
+    const ta = this.inline
+    ta.value = editing.value
+    ta.hidden = false
+    ta.style.fontWeight = editing.bold ? "600" : "400"
+    this.placeInline()
+    ta.focus()
+    ta.select()
+  }
+
+  // Over the part being edited, at the canvas's zoom.
+  placeInline() {
+    const ed = this.editing
+    if (!ed) return
+    const k = this.view.k
+    let rect
+    if (ed.edge) {
+      const el = this.scene.querySelector(`[data-edge="${CSS.escape(ed.id)}"] [data-part="label"]`)
+      if (el) rect = el.getBoundingClientRect()
+      else {
+        const pts = this.L.routes.get(ed.id)
+        const m = pts ? this.screen({x: (pts[0].x + pts[pts.length - 1].x) / 2, y: (pts[0].y + pts[pts.length - 1].y) / 2}) : {x: 0, y: 0}
+        rect = {left: m.x - 40, top: m.y - 22, width: 80, height: 18 * k}
+      }
+    } else {
+      const el = this.scene.querySelector(`[data-node="${CSS.escape(ed.id)}"] [data-part="${ed.part}"]`)
+      const nodeEl = this.scene.querySelector(`[data-node="${CSS.escape(ed.id)}"]`)
+      rect = (el || nodeEl)?.getBoundingClientRect()
+    }
+    if (!rect) return
+    this.inlineRect = rect
+    const ta = this.inline
+    ta.style.fontSize = `${13 * k}px`
+    ta.style.lineHeight = `${LINE * k}px`
+    ta.style.left = `${rect.left}px`
+    ta.style.top = `${rect.top}px`
+    this.sizeInline()
+  }
+
+  sizeInline() {
+    const ta = this.inline
+    const rect = this.inlineRect
+    if (!rect) return
+    ta.style.width = "0px"
+    ta.style.height = "0px"
+    ta.style.width = `${Math.max(rect.width, ta.scrollWidth + 12)}px`
+    ta.style.height = `${Math.max(Math.min(rect.height, 400), ta.scrollHeight + 4)}px`
+  }
+
+  applyInline(value) {
+    const ed = this.editing
+    if (!ed) return
+    const target = ed.edge ? this.edge(ed.id) : this.node(ed.id)
+    if (!target) return
+    if (ed.part === "attributes" || ed.part === "methods") target[ed.part] = value.split("\n").map(s => s.trimEnd()).filter((s, i, a) => s || i < a.length - 1)
+    else if (value || ed.part !== "label") target[ed.part] = value
+    else delete target[ed.part]
+    this.draw()
+  }
+
+  commitInline() {
+    const ed = this.editing
+    if (!ed) return
+    this.editing = null
+    this.inline.hidden = true
+    if (ed.part === "attributes" || ed.part === "methods") {
+      const t = this.node(ed.id)
+      if (t) t[ed.part] = (t[ed.part] || []).filter(Boolean)
+    }
+    this.commit(ed.before)
+    this.root.focus({preventScroll: true})
+  }
+
+  cancelInline() {
+    const ed = this.editing
+    if (!ed) return
+    this.editing = null
+    this.inline.hidden = true
+    this.doc = JSON.parse(ed.before)
+    this.render()
+    this.emitSelection()
+  }
+
+  // --- Keyboard, clipboard -------------------------------------------------------------------
+
+  keydown(e) {
+    if (!this.doc || this.editing || typing(e.target) || document.querySelector("dialog[open]")) return
+    const mod = e.ctrlKey || e.metaKey
+    const k = e.key
+    if (mod && k.toLowerCase() === "z") {
+      e.preventDefault()
+      return e.shiftKey ? this.redo() : this.undo()
+    }
+    if (mod && k.toLowerCase() === "y") return e.preventDefault(), this.redo()
+    if (mod && k.toLowerCase() === "a") return e.preventDefault(), this.act("all")
+    if (mod && k.toLowerCase() === "d") return e.preventDefault(), this.duplicate()
+    if (mod && k.toLowerCase() === "s") return e.preventDefault(), this.cb.onsave?.()
+    if (mod) return
+    if (k === " " && !this.space) {
+      this.space = true
+      this.root.classList.add("panning")
+      return e.preventDefault()
+    }
+    if (k === "Delete" || k === "Backspace") return e.preventDefault(), this.deleteSelection()
+    if (k === "Escape") return this.select([])
+    if (k === "Enter" || k === "F2") return e.preventDefault(), this.editSelected()
+    if (k === "+" || k === "=") return this.zoom("in")
+    if (k === "-" || k === "_") return this.zoom("out")
+    if (k === "0") return this.zoom("reset")
+    if (k === "1") return this.zoom("fit")
+    if (k === "2") return this.zoom("selection")
+    if (k === "m" || k === "M") return this.toggleMinimap()
+    if (k === "?") return this.cb.onhelp?.()
+    const arrows = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}
+    if (arrows[k]) {
+      e.preventDefault()
+      const step = e.shiftKey ? GRID : 1
+      const [dx, dy] = arrows[k]
+      const nodes = this.doc.nodes.filter(n => this.sel.has(n.id))
+      const msgs = this.doc.edges.filter(ed => this.sel.has(ed.id) && ed.y != null)
+      if (!nodes.length && !msgs.length) {
+        this.view.x -= dx * 40
+        this.view.y -= dy * 40
+        return this.applyView()
+      }
+      this.change(() => {
+        for (const n of nodes) (n.x += dx * step), (n.y += dy * step)
+        for (const m of msgs) m.y += dy * (e.shiftKey ? MSG_GRID : 1)
+        for (const ed of this.doc.edges) {
+          if (ed.points && nodes.some(n => n.id === ed.from) && nodes.some(n => n.id === ed.to)) ed.points = ed.points.map(([x, y]) => [x + dx * step, y + dy * step])
+        }
+      }, "nudge")
+    }
+  }
+
+  deleteSelection() {
+    if (!this.sel.size) return
+    this.change(() => {
+      const gone = this.sel
+      this.doc.nodes = this.doc.nodes.filter(n => !gone.has(n.id))
+      const ids = new Set(this.doc.nodes.map(n => n.id))
+      this.doc.edges = this.doc.edges.filter(ed => !gone.has(ed.id) && ids.has(ed.from) && ids.has(ed.to))
+      this.sel = new Set()
+    })
+  }
+
+  // What is selected, with the connectors between selected nodes.
+  selection() {
+    const nodes = this.doc.nodes.filter(n => this.sel.has(n.id))
+    const ids = new Set(nodes.map(n => n.id))
+    const edges = this.doc.edges.filter(ed => ids.has(ed.from) && ids.has(ed.to) && (this.sel.has(ed.id) || !this.doc.edges.some(x => this.sel.has(x.id)) || true))
+    return {nodes: structuredClone(nodes), edges: structuredClone(edges)}
+  }
+
+  copy(e, cut = false) {
+    if (!this.doc || this.editing || typing(document.activeElement) || !this.sel.size) return
+    const data = this.selection()
+    if (!data.nodes.length) return
+    this.clipboard = data
+    this.pasteCount = 0
+    e.clipboardData.setData("text/plain", JSON.stringify({umlx: 1, type: this.doc.type, ...data}, null, 2))
+    e.preventDefault()
+    if (cut) this.deleteSelection()
+  }
+
+  paste(e) {
+    if (!this.doc || this.editing || typing(document.activeElement)) return
+    let data = null
+    try {
+      const parsed = JSON.parse(e.clipboardData.getData("text/plain"))
+      if (parsed?.umlx && Array.isArray(parsed.nodes)) data = parsed
+    } catch {}
+    data ||= this.clipboard
+    if (!data) return
+    e.preventDefault()
+    this.pasteData(data)
+  }
+
+  // Copies of `data`'s nodes and edges, with new ids: offset, or at `at`.
+  pasteData(data, at) {
+    this.pasteCount = (this.pasteCount || 0) + 1
+    const map = new Map()
+    const nodes = structuredClone(data.nodes)
+    const edges = structuredClone(data.edges || [])
+    let dx = GRID * 2 * this.pasteCount
+    let dy = GRID * 2 * this.pasteCount
+    if (at && nodes.length) {
+      dx = snap(at.x - Math.min(...nodes.map(n => n.x)))
+      dy = snap(at.y - Math.min(...nodes.map(n => n.y)))
+    }
+    this.change(() => {
+      for (const n of nodes) {
+        const id = uid(this.doc, n.kind[0])
+        map.set(n.id, id)
+        n.id = id
+        n.x += dx
+        if (!(this.doc.type === "sequence" && n.kind === "lifeline")) n.y += dy
+        this.doc.nodes.push(n)
+      }
+      for (const ed of edges) {
+        if (!map.has(ed.from) || !map.has(ed.to)) continue
+        ed.id = uid(this.doc, "e")
+        ed.from = map.get(ed.from)
+        ed.to = map.get(ed.to)
+        if (ed.points) ed.points = ed.points.map(([x, y]) => [x + dx, y + dy])
+        if (ed.y != null) ed.y += dy
+        this.doc.edges.push(ed)
+      }
+      this.sel = new Set([...map.values()])
+    })
+  }
+
+  duplicate() {
+    const data = this.selection()
+    if (!data.nodes.length) return
+    this.pasteCount = 0
+    this.pasteData(data)
+  }
+
+  // Lines up the selected nodes: left, center, right, top, middle, bottom, or spreads
+  // them evenly (hspace, vspace).
+  align(how) {
+    const nodes = this.doc.nodes.filter(n => this.sel.has(n.id))
+    if (nodes.length < 2) return
+    const B = new Map(nodes.map(n => [n.id, boxOf(n)]))
+    const xs = nodes.map(n => B.get(n.id))
+    const minX = Math.min(...xs.map(b => b.x))
+    const maxX = Math.max(...xs.map(b => b.x + b.w))
+    const minY = Math.min(...xs.map(b => b.y))
+    const maxY = Math.max(...xs.map(b => b.y + b.h))
+    this.change(() => {
+      for (const n of nodes) {
+        const b = B.get(n.id)
+        if (how === "left") n.x = minX
+        if (how === "right") n.x = maxX - b.w
+        if (how === "center") n.x = snap((minX + maxX) / 2 - b.w / 2)
+        if (how === "top") n.y = minY
+        if (how === "bottom") n.y = maxY - b.h
+        if (how === "middle") n.y = snap((minY + maxY) / 2 - b.h / 2)
+      }
+      if (how === "hspace" || how === "vspace") {
+        const h = how === "hspace"
+        const sorted = [...nodes].sort((a, b) => (h ? a.x - b.x : a.y - b.y))
+        const total = sorted.reduce((s, n) => s + (h ? B.get(n.id).w : B.get(n.id).h), 0)
+        const gap = ((h ? maxX - minX : maxY - minY) - total) / (sorted.length - 1)
+        let at = h ? minX : minY
+        for (const n of sorted) {
+          if (h) n.x = Math.round(at)
+          else n.y = Math.round(at)
+          at += (h ? B.get(n.id).w : B.get(n.id).h) + gap
+        }
+      }
+    })
+  }
+
+  // --- Minimap --------------------------------------------------------------------------------
+
+  toggleMinimap() {
+    this.minimap = !this.minimap
+    localStorage.setItem("umlx.minimap", this.minimap ? "1" : "0")
+    this.root.querySelector("#minimap").hidden = !this.minimap
+    this.root.querySelector("#minimap-toggle").setAttribute("aria-pressed", this.minimap)
+    this.drawMinimap()
+  }
+
+  setUpMinimap() {
+    const mm = this.root.querySelector("#minimap-svg")
+    mm.addEventListener("pointerdown", e => {
+      e.preventDefault()
+      e.stopPropagation()
+      const go = ev => {
+        if (!this.mm) return
+        const rect = mm.getBoundingClientRect()
+        const {x, y, s} = this.mm
+        const wx = x + (ev.clientX - rect.left) / s
+        const wy = y + (ev.clientY - rect.top) / s
+        const {width, height} = this.root.getBoundingClientRect()
+        this.view.x = width / 2 - wx * this.view.k
+        this.view.y = height / 2 - wy * this.view.k
+        this.applyView()
+      }
+      go(e)
+      this.track(go, () => {})
+    })
+  }
+
+  drawMinimap() {
+    if (!this.minimap || !this.doc || !this.L) return
+    const mm = this.root.querySelector("#minimap-svg")
+    const {width: W, height: H} = this.root.getBoundingClientRect()
+    const view = {x: -this.view.x / this.view.k, y: -this.view.y / this.view.k, w: W / this.view.k, h: H / this.view.k}
+    const c = this.bounds() || view
+    const x = Math.min(c.x, view.x)
+    const y = Math.min(c.y, view.y)
+    const w = Math.max(c.x + c.w, view.x + view.w) - x
+    const h = Math.max(c.y + c.h, view.y + view.h) - y
+    const mw = mm.clientWidth || 192
+    const mh = mm.clientHeight || 128
+    const s = Math.min(mw / w, mh / h)
+    const ox = x - (mw / s - w) / 2
+    const oy = y - (mh / s - h) / 2
+    this.mm = {x: ox, y: oy, s}
+    let out = ""
+    for (const n of this.doc.nodes) {
+      const b = this.L.boxes.get(n.id)
+      out += `<rect class="${isFrame(n) ? "mm-frame" : "mm-node"}" x="${r(b.x)}" y="${r(b.y)}" width="${r(b.w)}" height="${r(b.h)}" rx="3"/>`
+    }
+    out += `<rect class="mm-view" x="${r(view.x)}" y="${r(view.y)}" width="${r(view.w)}" height="${r(view.h)}"/>`
+    mm.setAttribute("viewBox", `${r(ox)} ${r(oy)} ${r(mw / s)} ${r(mh / s)}`)
+    mm.innerHTML = out
+  }
+}
+
+export {TYPES, icon}

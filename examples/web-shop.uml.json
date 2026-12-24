@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "type": "usecase",
+  "name": "Web shop",
+  "nodes": [
+    {
+      "id": "b1",
+      "kind": "boundary",
+      "x": 288,
+      "y": 48,
+      "w": 400,
+      "h": 432,
+      "name": "Web shop"
+    },
+    {
+      "id": "a1",
+      "kind": "actor",
+      "x": 96,
+      "y": 160,
+      "name": "Customer"
+    },
+    {
+      "id": "a2",
+      "kind": "actor",
+      "x": 816,
+      "y": 160,
+      "name": "Payment provider"
+    },
+    {
+      "id": "u1",
+      "kind": "usecase",
+      "x": 384,
+      "y": 112,
+      "name": "Browse products"
+    },
+    {
+      "id": "u2",
+      "kind": "usecase",
+      "x": 384,
+      "y": 224,
+      "name": "Check out"
+    },
+    {
+      "id": "u3",
+      "kind": "usecase",
+      "x": 384,
+      "y": 352,
+      "name": "Log in"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "kind": "association",
+      "from": "a1",
+      "to": "u1"
+    },
+    {
+      "id": "e2",
+      "kind": "association",
+      "from": "a1",
+      "to": "u2"
+    },
+    {
+      "id": "e3",
+      "kind": "include",
+      "from": "u2",
+      "to": "u3"
+    },
+    {
+      "id": "e4",
+      "kind": "association",
+      "from": "u2",
+      "to": "a2"
+    }
+  ]
+}
