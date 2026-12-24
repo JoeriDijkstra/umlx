@@ -988,8 +988,8 @@ export class Editor {
         ta.setSelectionRange(Math.max(0, at), Math.max(0, at))
       }
       this.applyInline(ta.value)
-      // The shape may have grown: follow what is drawn now.
-      this.placeInline()
+      // Stays where it started (growing from its middle); the shape changes under it.
+      this.sizeInline()
     })
     ta.addEventListener("keydown", e => {
       e.stopPropagation()
@@ -1117,6 +1117,7 @@ export class Editor {
     ta.classList.toggle("one-line", editing.row != null)
     ta.classList.toggle("center", !!editing.center)
     this.placeInline()
+    this.hideEdited()
     ta.focus()
     if (editing.caretEnd) ta.setSelectionRange(ta.value.length, ta.value.length)
     else if (editing.row != null) {
@@ -1164,6 +1165,16 @@ export class Editor {
     this.sizeInline()
   }
 
+  // While a name is edited, its drawn text is hidden under the editor, so the text
+  // doesn't show beside it as the shape grows.
+  hideEdited() {
+    const ed = this.editing
+    if (!ed || ed.part !== "name" || ed.edge) return
+    const want = new Set(String(this.node(ed.id)?.name ?? "").split("\n"))
+    const nodeEl = this.scene.querySelector(`[data-node="${CSS.escape(ed.id)}"]`)
+    for (const t of nodeEl?.querySelectorAll("text") || []) if (want.has(t.textContent)) t.style.visibility = "hidden"
+  }
+
   // Where the lines of `text` are drawn inside `area`, a little larger; null if not found.
   textRect(nodeEl, area, text) {
     const want = new Set(text.split("\n").filter(Boolean))
@@ -1207,6 +1218,7 @@ export class Editor {
     else if (value || !ed.edge) target[ed.part] = value
     else delete target[ed.part]
     this.draw()
+    this.hideEdited()
   }
 
   commitInline() {
