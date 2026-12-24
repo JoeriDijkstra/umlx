@@ -970,9 +970,24 @@ export class Editor {
       return true
     }
     if (edgeEl) return this.editEdge(edgeEl.dataset.edge, partEl?.dataset.part), true
-    if (at.closest("[data-lifeline]")) return false
+    // Inside a shape that lets clicks through (a fragment, a package, a boundary), or on
+    // a participant's lifeline: that shape's name.
+    const id = at.closest("[data-lifeline]")?.dataset.lifeline || this.innermostAt(this.point(e))
+    if (id) return this.editNode(id, "name"), true
     this.openAddMenu(e.clientX, e.clientY)
     return true
+  }
+
+  // The smallest shape whose box holds diagram point `p`.
+  innermostAt(p) {
+    let best = null
+    let area = Infinity
+    for (const n of this.doc.nodes) {
+      const b = this.L.boxes.get(n.id)
+      if (!b || p.x < b.x || p.y < b.y || p.x > b.x + b.w || p.y > b.y + b.h) continue
+      if (b.w * b.h < area) (best = n.id), (area = b.w * b.h)
+    }
+    return best
   }
 
   // --- Inline text editing -----------------------------------------------------------------
