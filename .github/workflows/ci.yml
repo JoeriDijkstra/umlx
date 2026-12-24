@@ -48,6 +48,44 @@ jobs:
       - run: for f in priv/static/js/*.js; do node --input-type=module --check < "$f" || exit 1; done
       - run: node -e 'JSON.parse(require("fs").readFileSync("priv/static/schema/v1.json", "utf8"))'
 
+  # The editor in real browsers (test/e2e): Chromium, Firefox and WebKit (Safari's engine).
+  e2e:
+    name: Editor in ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - uses: actions/cache@v6
+        with:
+          path: |
+            deps
+            _build
+          key: mix-e2e-${{ runner.os }}-${{ hashFiles('.tool-versions', 'mix.lock') }}
+          restore-keys: mix-e2e-${{ runner.os }}-
+      - run: mix deps.get && mix compile
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install Playwright
+        working-directory: test/e2e
+        run: npm ci && npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Run the tests
+        working-directory: test/e2e
+        run: npx playwright test --project=${{ matrix.browser }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-${{ matrix.browser }}
+          path: test/e2e/test-results/
+          retention-days: 7
+
   # The binaries: the same build as a release, so a broken one shows before a tag does.
   build:
     name: Build the binaries

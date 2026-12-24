@@ -1,0 +1,11 @@
+{
+  "name": "umlx-e2e",
+  "private": true,
+  "description": "Browser tests of the umlx editor: npm install, then npx playwright test",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.60.0"
+  }
+}

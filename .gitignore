@@ -24,3 +24,8 @@ umlx-*.tar
 
 # Single binaries built by Burrito (MIX_ENV=prod mix release).
 /burrito_out/
+
+# Browser tests (test/e2e)
+/test/e2e/node_modules/
+/test/e2e/test-results/
+/test/e2e/playwright-report/
