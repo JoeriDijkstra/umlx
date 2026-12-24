@@ -104,6 +104,31 @@ export function textWidth(text, weight = 400, size = FONT_SIZE, style = "normal"
 }
 
 const linesOf = s => String(s ?? "").split("\n")
+
+// A note's lines: once it has a width (n.w), its text wraps to it, at spaces where it
+// can and inside a word where it must.
+export function noteLines(n) {
+  const lines = linesOf(n.text)
+  if (!n.w) return lines
+  const room = n.w - 24
+  const out = []
+  for (const line of lines) {
+    let cur = ""
+    for (const word of line.split(/(?<= )/)) {
+      if (textWidth(cur + word) <= room || cur === "") cur += word
+      else out.push(cur.trimEnd()), (cur = word)
+      // A word wider than the note on its own.
+      while (textWidth(cur.trimEnd()) > room && cur.length > 1) {
+        let i = cur.length - 1
+        while (i > 1 && textWidth(cur.slice(0, i)) > room) i--
+        out.push(cur.slice(0, i))
+        cur = cur.slice(i)
+      }
+    }
+    out.push(cur.trimEnd())
+  }
+  return out
+}
 const widest = (lines, weight, size) => Math.max(0, ...lines.map(l => textWidth(l, weight, size)))
 
 // One attribute or operation line, as drawn: without its {static} / {abstract} markers,
@@ -157,7 +182,8 @@ function contentSize(n) {
       return {w: Math.max(160, up(l.w)), h: up(l.h)}
     }
     case "note": {
-      const lines = linesOf(n.text)
+      const lines = noteLines(n)
+      if (n.w) return {w: n.w, h: Math.max(48, up(lines.length * LINE + 18))}
       return {w: Math.max(128, up(widest(lines, 400) + 36)), h: Math.max(48, up(lines.length * LINE + 18))}
     }
     case "package":

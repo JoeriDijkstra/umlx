@@ -2,7 +2,7 @@
 // the editing furniture (`exporting`), the exported image. Colours come from CSS
 // variables with light fallbacks: the editor themes them, an export is on white.
 
-import {EDGE_KINDS, FONT_FAMILY, LINE, NODE_KINDS, classLayout, isFrame, member, sizeOf, stereotypeOf, textWidth} from "./model.js"
+import {EDGE_KINDS, FONT_FAMILY, LINE, NODE_KINDS, classLayout, isFrame, member, noteLines, sizeOf, stereotypeOf, textWidth} from "./model.js"
 import {along, boxWithShape, length, r, route, toPath} from "./geometry.js"
 
 export const DIAGRAM_CSS = `
@@ -86,7 +86,7 @@ export function nodeShape(n, {w, h}) {
     }
     case "note":
       return `<path class="note" d="M0,0 H${w - 14} L${w},14 V${h} H0 Z"/><path class="note" style="fill:none" d="M${w - 14},0 V14 H${w}"/>
-        ${lines(n.text).map((l, i) => text(12, 9 + i * LINE + 13, l)).join("")}${hit("text", 0, 0, w, h)}`
+        ${noteLines(n).map((l, i) => text(12, 9 + i * LINE + 13, l)).join("")}${hit("text", 0, 0, w, h)}`
     case "package": {
       const tw = Math.min(w, textWidth(n.name || "", 600) + 28)
       return `<rect class="frame-head" width="${r(tw)}" height="24" rx="2"/><rect class="frame" y="24" width="${w}" height="${h - 24}"/>

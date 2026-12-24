@@ -50,7 +50,7 @@ and complete their fields as you type. You can get it from:
 | `id` | required | unique within the diagram |
 | `kind` | required | the shape: see below |
 | `x`, `y` | required | the top left corner, in pixels; the editor snaps to a 16px grid. Files from other [formats](formats.md) may leave them out, and the editor lays such shapes out itself |
-| `w`, `h` | | a minimum size: shapes grow to fit their text |
+| `w`, `h` | | a minimum size: shapes grow to fit their text. A note with a `w` keeps that width and wraps its text to it |
 | `name` | | a class's or state's name, a participant, a fragment's operator (`alt`, `loop`, …) |
 | `stereotype` | | shown as «stereotype» |
 | `abstract` | | `true` sets a class's name in italics |

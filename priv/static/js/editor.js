@@ -995,12 +995,12 @@ export class Editor {
     })
     ta.addEventListener("keydown", e => {
       e.stopPropagation()
-      const list = this.editing?.multi
       if (this.editing?.row != null && this.rowKey(e)) return
       if (e.key === "Escape") {
         e.preventDefault()
         this.cancelInline()
-      } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey || (!list && !e.shiftKey))) {
+      } else if (e.key === "Enter" && !e.shiftKey) {
+        // Enter finishes; Shift+Enter is a new line.
         e.preventDefault()
         this.commitInline()
       } else if (e.key === "Tab") {
@@ -1041,7 +1041,9 @@ export class Editor {
     const note = n.kind === "note" && part === "text"
     const multi = part === "attributes" || part === "methods" || part === "text"
     const center = part === "name" && !["package", "fragment"].includes(n.kind)
-    this.startInline({id, part, multi, value, center, note, bold: part === "name" && !["actor", "usecase", "action", "iface", "lifeline", "fragment"].includes(n.kind)})
+    // A note keeps the width it has: its text wraps, and it grows downwards.
+    const prepare = note && !n.w ? () => (n.w = sizeOf(n).w) : undefined
+    this.startInline({id, part, multi, value, center, note, prepare, bold: part === "name" && !["actor", "usecase", "action", "iface", "lifeline", "fragment"].includes(n.kind)})
   }
 
   editEdge(id, part = "label") {
@@ -1165,7 +1167,7 @@ export class Editor {
       rect = this.inlineRect = {left: rect.left, top: rect.top - k, width: rect.width, height: LINE * k, one: true}
     } else if (ed.note) {
       // Over the note, its text where the note draws it (12 in, the first line at 9).
-      ta.style.padding = `${9 * k}px ${12 * k}px 0`
+      ta.style.padding = `${9 * k}px ${12 * k}px 0 ${12 * k}px`
       rect = this.inlineRect = {left: rect.left, top: rect.top, width: rect.width, height: rect.height, fit: true}
     } else ta.style.padding = rect.tight ? `${k}px ${4 * k}px` : ""
     ta.style.left = `${rect.left}px`

@@ -802,7 +802,7 @@ function showHelp() {
       ${k("1", "Centre everything")}${k("2", "Zoom to selection")}
       ${k("M", "Overview map")}${k("Alt+Drag", "Move off the grid")}
       <h3>Editing</h3>
-      ${k("Enter", "Edit text")}${k("Tab", "Next compartment")}
+      ${k("Enter", "Edit text")}${k("Tab", "Next compartment")}${k("Shift+Enter", "New line in a name or note")}
       ${k("Double-click", "Edit a name, a line, a label")}${k("Esc", "Cancel, deselect")}
       ${k("Del", "Delete")}${k("Ctrl+D", "Duplicate")}
       ${k("Ctrl+K", "Go to a diagram")}${k("Ctrl+C Ctrl+V", "Copy, paste")}${k("Ctrl+A", "Select all")}

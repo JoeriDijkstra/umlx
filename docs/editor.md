@@ -104,7 +104,7 @@ On a Mac, use ⌘ for Ctrl. `?` shows this list in the editor.
 | Enter | Edit text |
 | Tab | Next compartment |
 | Enter | In a line of a list: a new line below; in an empty one: done |
-| Ctrl+Enter | Finish editing a note |
+| Shift+Enter | A new line in a name or a note (Enter finishes) |
 | Esc | Cancel, deselect |
 | Delete | Delete |
 | Ctrl+D | Duplicate |
