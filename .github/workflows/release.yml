@@ -1,0 +1,81 @@
+name: Release
+
+# Push a tag v<X.Y.Z> that matches the version in mix.exs:
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# This builds the binaries, publishes them as a GitHub release, and writes the formula
+# to JoeriDijkstra/homebrew-tap (with the HOMEBREW_TAP_TOKEN secret: a fine-grained
+# token with "Contents: read and write" on that repository only).
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          in_mix="$(sed -n 's/^ *version: "\(.*\)",$/\1/p' mix.exs | head -1)"
+          if [ "$version" != "$in_mix" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $in_mix in mix.exs"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/setup-burrito
+
+      - run: mix test
+        env:
+          MIX_ENV: test
+
+      - run: scripts/package.sh "${{ steps.version.outputs.version }}"
+
+      - name: Check the Linux binary
+        run: |
+          tar -xzf "dist/umlx_${{ steps.version.outputs.version }}_linux_amd64.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/umlx" --version | grep -qx "umlx ${{ steps.version.outputs.version }}"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "umlx ${{ steps.version.outputs.version }}" \
+            --generate-notes \
+            --verify-tag
+
+      - name: Install script works against this release
+        run: |
+          UMLX_VERSION="${{ steps.version.outputs.version }}" UMLX_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
+          "$RUNNER_TEMP/bin/umlx" --version
+
+      - name: Update the Homebrew formula
+        env:
+          TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::No HOMEBREW_TAP_TOKEN secret: update Formula/umlx.rb in JoeriDijkstra/homebrew-tap by hand (scripts/formula.sh)."
+            exit 0
+          fi
+          git clone -q "https://x-access-token:$TOKEN@github.com/JoeriDijkstra/homebrew-tap.git" "$RUNNER_TEMP/tap"
+          mkdir -p "$RUNNER_TEMP/tap/Formula"
+          scripts/formula.sh "$VERSION" dist/checksums.txt > "$RUNNER_TEMP/tap/Formula/umlx.rb"
+          cd "$RUNNER_TEMP/tap"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/umlx.rb
+          git commit -q -m "umlx $VERSION"
+          git push -q origin HEAD

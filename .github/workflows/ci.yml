@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    env:
+      MIX_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+          key: mix-${{ runner.os }}-${{ hashFiles('.tool-versions', 'mix.lock') }}
+          restore-keys: mix-${{ runner.os }}-
+
+      - run: mix deps.get
+      - run: mix format --check-formatted
+      - run: mix compile --warnings-as-errors
+      - run: mix test
+
+  frontend:
+    name: Check the editor's JavaScript
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Parse every module (no build step, so this is what catches a syntax error), and
+      # check that the JSON Schema is valid JSON.
+      - run: for f in priv/static/js/*.js; do node --input-type=module --check < "$f" || exit 1; done
+      - run: node -e 'JSON.parse(require("fs").readFileSync("priv/static/schema/v1.json", "utf8"))'
+
+  # The binaries: the same build as a release, so a broken one shows before a tag does.
+  build:
+    name: Build the binaries
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-burrito
+      - run: scripts/package.sh "0.0.0-dev"
+      - name: Run the Linux binary
+        run: |
+          tar -xzf dist/umlx_0.0.0-dev_linux_amd64.tar.gz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/umlx" --version
+          "$RUNNER_TEMP/umlx" new "CI check" -t class -e -d "$RUNNER_TEMP/diagrams"
+          "$RUNNER_TEMP/umlx" list "$RUNNER_TEMP/diagrams"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: umlx-binaries
+          path: dist/
+          retention-days: 7

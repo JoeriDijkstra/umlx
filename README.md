@@ -14,8 +14,33 @@ umlx serve docs/diagrams
 
 ## Install
 
-Download or build the single binary (no Erlang or Elixir needed to run it) and put it on
-your `PATH` as `umlx`:
+One self-contained binary: no Erlang or Elixir needed. Builds for macOS and Linux (Intel
+and ARM) and Windows.
+
+**Homebrew** (macOS and Linux):
+
+```sh
+brew install JoeriDijkstra/tap/umlx
+```
+
+**Install script** (macOS and Linux; checks the download against the release's checksums
+and puts `umlx` in `~/.local/bin`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/JoeriDijkstra/umlx/main/install.sh | sh
+```
+
+`UMLX_VERSION=0.1.0` picks a version and `UMLX_INSTALL_DIR=/usr/local/bin` another folder
+(pass them to `sh`: `… | UMLX_INSTALL_DIR=~/bin sh`).
+
+**By hand**: download the archive for your system from
+[the releases](https://github.com/JoeriDijkstra/umlx/releases) (the `.zip` on Windows) and
+put `umlx` on your `PATH`.
+
+The binary unpacks its runtime once, into a cache folder per version
+(`umlx maintenance directory` shows it; `umlx maintenance uninstall` removes it).
+
+### Building it yourself
 
 ```sh
 MIX_ENV=prod BURRITO_TARGET=linux mix release   # → burrito_out/umlx_linux
@@ -24,10 +49,8 @@ cp burrito_out/umlx_linux ~/.local/bin/umlx
 
 Targets: `linux`, `linux_arm`, `macos`, `macos_arm`, `windows` (see `mix.exs`). Building
 needs Zig 0.16.0 and `xz` (`.tool-versions` pins Zig for asdf), and `7z` for Windows.
-
-The binary unpacks itself once into a cache folder per version
-(`umlx maintenance directory` shows it). After rebuilding the *same* version, clear it
-with `umlx maintenance uninstall`, or bump the version in `mix.exs`.
+After rebuilding the *same* version, clear the cache with `umlx maintenance uninstall`,
+or bump the version in `mix.exs`.
 
 From a checkout you can also run everything through Mix: `mix umlx serve examples`.
 
@@ -183,6 +206,20 @@ mix deps.get
 mix test
 mix umlx serve examples     # the editor's files in priv/static are served as they are: reload to see changes
 ```
+
+CI (`.github/workflows/ci.yml`) runs the tests, checks formatting, warnings and the
+editor's JavaScript, and builds the binaries on every push to `main`.
+
+### Releasing
+
+1. Bump `version` in `mix.exs` and commit.
+2. Tag it: `git tag v0.2.0 && git push origin v0.2.0`.
+
+The release workflow builds every binary (`scripts/package.sh`), publishes them with a
+`checksums.txt` as a GitHub release, checks the install script against it, and writes
+`Formula/umlx.rb` to [JoeriDijkstra/homebrew-tap](https://github.com/JoeriDijkstra/homebrew-tap)
+(`scripts/formula.sh`). That last step needs a `HOMEBREW_TAP_TOKEN` secret: a
+fine-grained token with *Contents: read and write* on the tap repository only.
 
 The server is Plug + Bandit (`lib/umlx`). The editor is plain ES modules with no build
 step (`priv/static/js`): `editor.js` is the canvas, `render.js` draws SVG, `geometry.js`

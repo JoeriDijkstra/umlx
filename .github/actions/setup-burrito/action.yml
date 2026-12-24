@@ -1,0 +1,35 @@
+name: Set up Burrito
+description: Elixir, Erlang and Zig at the versions in .tool-versions, plus xz and 7z, with deps fetched for a prod build.
+
+runs:
+  using: composite
+  steps:
+    - uses: erlef/setup-beam@v1
+      with:
+        version-file: .tool-versions
+        version-type: strict
+
+    - name: Zig version
+      id: zig
+      shell: bash
+      run: echo "version=$(awk '$1 == "zig" { print $2 }' .tool-versions)" >> "$GITHUB_OUTPUT"
+
+    - uses: mlugg/setup-zig@v2
+      with:
+        version: ${{ steps.zig.outputs.version }}
+
+    # xz packs the payload; 7z is for the Windows target.
+    - name: xz and 7z
+      shell: bash
+      run: sudo apt-get update -qq && sudo apt-get install -y -qq xz-utils p7zip-full
+
+    - uses: actions/cache@v4
+      with:
+        path: deps
+        key: deps-prod-${{ runner.os }}-${{ hashFiles('.tool-versions', 'mix.lock') }}
+
+    - name: Dependencies
+      shell: bash
+      env:
+        MIX_ENV: prod
+      run: mix deps.get --only prod
