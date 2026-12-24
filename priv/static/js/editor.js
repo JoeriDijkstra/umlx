@@ -45,7 +45,6 @@ export class Editor {
 
     root.addEventListener("pointerdown", e => this.down(e))
     root.addEventListener("wheel", e => this.wheel(e), {passive: false})
-    root.addEventListener("dblclick", e => this.dblclick(e))
     root.addEventListener("contextmenu", e => this.contextmenu(e))
     root.addEventListener("click", e => {
       const z = e.target.closest("[data-zoom]")?.dataset.zoom
@@ -342,6 +341,15 @@ export class Editor {
 
   down(e) {
     if (!this.doc || e.target.closest(".dock, .canvas-controls, #minimap")) return
+    // A double-click, found from the presses themselves: a press redraws the shape under
+    // the pointer, so the browser's click and dblclick events often don't come at all.
+    const prev = this.lastPress
+    this.lastPress = e.button === 0 ? {t: e.timeStamp, x: e.clientX, y: e.clientY} : null
+    if (prev && !this.space && e.timeStamp - prev.t < 450 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 6) {
+      this.lastPress = null
+      if (!this.inline.hidden) this.commitInline()
+      if (this.dblclick(e)) return e.preventDefault()
+    }
     if (!this.inline.hidden) this.commitInline()
     this.hideMenus()
     this.root.focus({preventScroll: true})
@@ -944,22 +952,27 @@ export class Editor {
     }
   }
 
+  // True when it did something.
   dblclick(e) {
-    if (!this.doc || e.target.closest(".dock, .canvas-controls, #minimap, [data-handle]")) return
-    const nodeEl = e.target.closest("[data-node]")
-    const edgeEl = e.target.closest("[data-edge]")
-    const partEl = e.target.closest("[data-part]")
+    if (!this.doc) return false
+    const at = document.elementFromPoint(e.clientX, e.clientY) || e.target
+    if (!this.root.contains(at) || at.closest(".dock, .canvas-controls, #minimap, [data-handle], [data-port]")) return false
+    const nodeEl = at.closest("[data-node]")
+    const edgeEl = at.closest("[data-edge]")
+    const partEl = at.closest("[data-part]")
     if (nodeEl) {
       // A line of a list on its own; below the last line, a new one.
       const row = partEl?.dataset.row
       const n = this.node(nodeEl.dataset.node)
       const part = partEl?.dataset.part
-      if (n && LISTS.includes(part)) return this.editRow(n.id, part, row != null ? +row : (n[part] || []).length, row == null)
-      return this.editNode(nodeEl.dataset.node, part)
+      if (n && LISTS.includes(part)) this.editRow(n.id, part, row != null ? +row : (n[part] || []).length, row == null)
+      else this.editNode(nodeEl.dataset.node, part)
+      return true
     }
-    if (edgeEl) return this.editEdge(edgeEl.dataset.edge, partEl?.dataset.part)
-    if (e.target.closest("[data-lifeline]")) return
+    if (edgeEl) return this.editEdge(edgeEl.dataset.edge, partEl?.dataset.part), true
+    if (at.closest("[data-lifeline]")) return false
     this.openAddMenu(e.clientX, e.clientY)
+    return true
   }
 
   // --- Inline text editing -----------------------------------------------------------------
