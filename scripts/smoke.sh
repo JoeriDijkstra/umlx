@@ -43,8 +43,15 @@ grep -q '"\$schema"' "$work/schema.json" || fail "schema printed nothing useful"
 
 if "$bin" --help 2>&1 | grep -q "umlx export"; then
   step "export"
-  "$bin" export "$work/diagrams/nested/smoke-test.uml.json" -o "$work/out.svg"
-  grep -q "<svg" "$work/out.svg" || fail "export didn't write an SVG"
+  if out=$("$bin" export "$work/diagrams/nested/smoke-test.uml.json" -o "$work/out.svg" 2>&1); then
+    echo "$out"
+    grep -q "<svg" "$work/out.svg" || fail "export didn't write an SVG"
+  elif echo "$out" | grep -q "found none"; then
+    echo "skipped: no Chromium-family browser on this machine"
+  else
+    echo "$out"
+    fail "export failed"
+  fi
 fi
 
 step "serve"
