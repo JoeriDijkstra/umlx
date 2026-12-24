@@ -991,7 +991,7 @@ export class Editor {
       const b = this.L.boxes.get(n.id)
       if (!b) continue
       const inBox = p.x >= b.x && p.y >= b.y && p.x <= b.x + b.w && p.y <= b.y + b.h
-      const onGrip = grip && p.x >= b.x - 4 && p.x <= b.x + 30 && p.y >= b.y - 22 && p.y < b.y
+      const onGrip = grip && p.x >= b.x - 8 && p.x <= b.x + 32 && p.y >= b.y - 30 && p.y < b.y
       if (!inBox && !onGrip) continue
       if (b.w * b.h < area) (best = n.id), (area = b.w * b.h)
     }

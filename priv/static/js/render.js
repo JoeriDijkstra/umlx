@@ -351,8 +351,8 @@ export function renderScene(doc, L, {sel = new Set(), exporting = false} = {}) {
 // right-click any shape, also one whose inside lets clicks through (a fragment) or
 // that is small (a start dot). Drawn above the connectors; the editor shows it for the
 // shape under the pointer. Its hit area reaches down to the shape.
-const GRIP = `<rect class="grip-hit" x="-4" y="-22" width="34" height="24"/><rect class="grip-pill" x="0" y="-17" width="26" height="12" rx="4"/>${[0, 1, 2]
-  .flatMap(i => [0, 1].map(j => `<circle class="grip-dot" cx="${8 + i * 5}" cy="${-13.5 + j * 5}" r="1.1"/>`))
+const GRIP = `<rect class="grip-hit" x="-8" y="-30" width="40" height="32"/><rect class="grip-pill" x="-4" y="-26" width="26" height="12" rx="4"/>${[0, 1, 2]
+  .flatMap(i => [0, 1].map(j => `<circle class="grip-dot" cx="${4 + i * 5}" cy="${-22.5 + j * 5}" r="1.1"/>`))
   .join("")}`
 
 function portsOf(n, b) {
