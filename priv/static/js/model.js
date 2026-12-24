@@ -18,7 +18,7 @@ export const NODE_KINDS = {
   interface: {label: "Interface", fields: ["name", "attributes", "methods"], defaults: {name: "Interface", attributes: [], methods: ["+ run(): void"]}},
   enum: {label: "Enum", fields: ["name", "attributes"], defaults: {name: "Enum", attributes: ["VALUE_A", "VALUE_B"]}, attributesLabel: "Values"},
   package: {label: "Package", fields: ["name"], frame: true, defaults: {name: "package", w: 320, h: 224}},
-  note: {label: "Note", fields: ["text"], defaults: {text: "Note"}},
+  note: {label: "Note", fields: ["text"], defaults: {text: "Note", w: 192, h: 64}},
   actor: {label: "Actor", fields: ["name"], defaults: {name: "Actor"}, fixed: true},
   usecase: {label: "Use case", fields: ["name"], shape: "ellipse", defaults: {name: "Use case"}},
   boundary: {label: "System", fields: ["name"], frame: true, defaults: {name: "System", w: 384, h: 320}},
