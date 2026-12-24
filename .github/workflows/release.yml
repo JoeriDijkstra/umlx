@@ -2,14 +2,15 @@ name: Release
 
 # Push a tag v<X.Y.Z> that matches the version in mix.exs:
 #
-#   git tag v0.2.0 && git push origin v0.2.0
+#   git tag v1.0.0 && git push origin v1.0.0
 #
-# This builds the binaries, publishes them as a GitHub release, and writes the formula
-# to JoeriDijkstra/homebrew-tools (with the HOMEBREW_TAP_TOKEN secret: a fine-grained
-# token with "Contents: read and write" on that repository only).
+# This builds the binaries, runs each one on its own platform, publishes them as a GitHub
+# release (only when every platform passed), checks both install scripts against it, and
+# writes the formula to JoeriDijkstra/homebrew-tools (with the HOMEBREW_TAP_TOKEN secret:
+# a fine-grained token with "Contents: read and write" on that repository only).
 #
 # To finish a release that failed after publishing, run this workflow by hand for its tag
-# (Actions → Release → Run workflow, or `gh workflow run release.yml -f tag=v0.2.0`): it
+# (Actions → Release → Run workflow, or `gh workflow run release.yml -f tag=v1.0.0`): it
 # keeps the published files and only does the steps after them.
 on:
   push:
@@ -17,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "An existing tag, e.g. v0.2.0"
+        description: "An existing tag, e.g. v1.0.0"
         required: true
 
 env:
@@ -30,8 +31,11 @@ concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
 
 jobs:
-  release:
+  build:
+    name: Build
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,35 +61,60 @@ jobs:
 
       - run: scripts/package.sh "${{ steps.version.outputs.version }}"
 
-      - name: Check the Linux binary
-        run: |
-          tar -xzf "dist/umlx_${{ steps.version.outputs.version }}_linux_amd64.tar.gz" -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/umlx" --version | grep -qx "umlx ${{ steps.version.outputs.version }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-dist
+          path: dist/
+          retention-days: 7
+
+  smoke:
+    name: Run the binaries
+    needs: build
+    uses: ./.github/workflows/smoke.yml
+    with:
+      artifact: release-dist
+      version: ${{ needs.build.outputs.version }}
+
+  publish:
+    name: Publish
+    needs: [build, smoke]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-dist
+          path: dist
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The notes: this version's section of CHANGELOG.md, when it has one.
+          awk -v v="$VERSION" '$0 ~ "^## " v "( |$)" {on=1; next} /^## / {on=0} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md" || true
           if gh release view "$TAG" > /dev/null 2>&1; then
             # Already published: keep its files, and use its checksums for the formula.
             echo "::notice::$TAG is already released; keeping its files."
             gh release download "$TAG" -p checksums.txt -D dist --clobber
+          elif [ -s "$RUNNER_TEMP/notes.md" ]; then
+            gh release create "$TAG" dist/* --title "umlx $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
           else
-            gh release create "$TAG" dist/* \
-              --title "umlx ${{ steps.version.outputs.version }}" \
-              --generate-notes \
-              --verify-tag
+            gh release create "$TAG" dist/* --title "umlx $VERSION" --generate-notes --verify-tag
           fi
 
       - name: Install script works against this release
         run: |
-          UMLX_VERSION="${{ steps.version.outputs.version }}" UMLX_BIN_DIR="$RUNNER_TEMP/bin" sh install.sh
+          UMLX_VERSION="$VERSION" UMLX_BIN_DIR="$RUNNER_TEMP/bin" sh install.sh
           "$RUNNER_TEMP/bin/umlx" --version
 
       - name: Update the Homebrew formula
         env:
           TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           if [ -z "$TOKEN" ]; then
             echo "::warning::No HOMEBREW_TAP_TOKEN secret: update Formula/umlx.rb in JoeriDijkstra/homebrew-tools by hand (scripts/formula.sh)."
@@ -104,3 +133,21 @@ jobs:
           fi
           git commit -q -m "umlx $VERSION"
           git push -q origin HEAD
+
+  install-windows:
+    name: Windows install script
+    needs: [build, publish]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - name: install.ps1 works against this release
+        shell: pwsh
+        env:
+          UMLX_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          $env:UMLX_BIN_DIR = Join-Path $env:RUNNER_TEMP "bin"
+          Get-Content install.ps1 -Raw | Invoke-Expression
+          $out = & (Join-Path $env:UMLX_BIN_DIR "umlx.exe") --version
+          if ($out -ne "umlx $env:UMLX_VERSION") { throw "got '$out'" }

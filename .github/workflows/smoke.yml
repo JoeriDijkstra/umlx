@@ -1,0 +1,52 @@
+name: Smoke test
+
+# Runs each built binary on the kind of machine it is for (scripts/smoke.sh). Called by
+# CI and by the release workflow, which publishes only when every platform passes.
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: The uploaded dist/ folder
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: linux_amd64, runner: ubuntu-latest}
+          - {target: linux_arm64, runner: ubuntu-24.04-arm}
+          - {target: darwin_arm64, runner: macos-latest}
+          - {target: darwin_amd64, runner: macos-15-intel}
+          - {target: windows_amd64, runner: windows-latest}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ inputs.artifact }}
+          path: dist
+      - name: Unpack
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          file="dist/umlx_${{ inputs.version }}_${{ matrix.target }}"
+          if [ "${{ matrix.target }}" = windows_amd64 ]; then
+            7z x -bso0 -o"$RUNNER_TEMP/bin" "$file.zip"
+            echo "UMLX=$RUNNER_TEMP/bin/umlx.exe" >> "$GITHUB_ENV"
+          else
+            tar -xzf "$file.tar.gz" -C "$RUNNER_TEMP/bin"
+            echo "UMLX=$RUNNER_TEMP/bin/umlx" >> "$GITHUB_ENV"
+          fi
+      - run: scripts/smoke.sh "$UMLX" "${{ inputs.version }}"

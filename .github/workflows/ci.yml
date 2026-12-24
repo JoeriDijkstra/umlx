@@ -54,18 +54,28 @@ jobs:
     runs-on: ubuntu-latest
     needs: test
     if: github.event_name == 'push'
+    outputs:
+      version: ${{ steps.package.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-burrito
-      - run: scripts/package.sh "0.0.0-dev"
-      - name: Run the Linux binary
+      - name: Package
+        id: package
         run: |
-          tar -xzf dist/umlx_0.0.0-dev_linux_amd64.tar.gz -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/umlx" --version
-          "$RUNNER_TEMP/umlx" new "CI check" -t class -e -d "$RUNNER_TEMP/diagrams"
-          "$RUNNER_TEMP/umlx" list "$RUNNER_TEMP/diagrams"
+          version="$(sed -n 's/^ *version: "\(.*\)",$/\1/p' mix.exs | head -1)"
+          scripts/package.sh "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: umlx-binaries
           path: dist/
           retention-days: 7
+
+  # Each binary, run on its own platform.
+  smoke:
+    name: Run the binaries
+    needs: build
+    uses: ./.github/workflows/smoke.yml
+    with:
+      artifact: umlx-binaries
+      version: ${{ needs.build.outputs.version }}

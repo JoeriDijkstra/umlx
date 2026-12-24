@@ -7,7 +7,7 @@
 #   UMLX_VERSION=0.1.0       a version (default: the latest release)
 #   UMLX_BIN_DIR=DIR         where it goes (default: ~/.local/bin)
 #
-# On Windows, download umlx_<version>_windows_amd64.zip from the releases page instead.
+# On Windows, use install.ps1 instead (see the README).
 set -eu
 
 repo="JoeriDijkstra/umlx"
@@ -30,7 +30,7 @@ fi
 case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=darwin ;;
-  MINGW* | MSYS* | CYGWIN*) fail "on Windows, download the .zip from https://github.com/$repo/releases" ;;
+  MINGW* | MSYS* | CYGWIN*) fail "on Windows, run in PowerShell: irm https://raw.githubusercontent.com/$repo/main/install.ps1 | iex" ;;
   *) fail "no build for $(uname -s): see https://github.com/$repo for building from source" ;;
 esac
 
