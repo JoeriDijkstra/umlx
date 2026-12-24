@@ -569,3 +569,16 @@ button { font: inherit; color: inherit; }
 .node.sel .hit.row:hover { fill: color-mix(in oklab, var(--primary) 9%, transparent); }
 .inline-editor.in-note { border-radius: 2px; background: var(--d-note); }
 .inline-editor.in-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The grip above a shape (render.js): shown, and only then catching the pointer, when
+   selected and (a rule the editor writes) for the shape under the pointer. */
+.grip { opacity: 0; pointer-events: none; transition: opacity 120ms; cursor: grab; }
+.grip.sel { opacity: 1; pointer-events: all; }
+.grip-hit { fill: transparent; }
+.grip-pill { fill: var(--base-100); stroke: var(--base-300); stroke-width: 1; }
+.grip-dot { fill: var(--faint); }
+.grip:hover .grip-pill { stroke: var(--primary); }
+.grip:hover .grip-dot { fill: var(--primary); }
+.grip.sel .grip-pill { fill: var(--primary); stroke: var(--primary); }
+.grip.sel .grip-dot { fill: var(--primary-content, #fff); }
+.canvas.panning .grip, .canvas.dragging .grip { cursor: grabbing; }

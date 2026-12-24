@@ -319,12 +319,14 @@ export function renderScene(doc, L, {sel = new Set(), exporting = false} = {}) {
   })
   const seq = doc.type === "sequence"
   let lifelines = ""
+  let grips = ""
 
   for (const n of order) {
     const b = L.boxes.get(n.id)
     const cls = `node k-${n.kind}${isFrame(n) ? " is-frame" : ""}${sel.has(n.id) ? " sel" : ""}`
     const ports = exporting || seq || !NODE_KINDS[n.kind] ? "" : portsOf(n, b)
     const g = `<g class="${cls}" data-node="${esc(n.id)}" transform="translate(${r(b.x)},${r(b.y)})">${nodeShape(n, b)}${ports}</g>`
+    if (!exporting) grips += `<g class="grip${sel.has(n.id) ? " sel" : ""}" data-node="${esc(n.id)}" transform="translate(${r(b.x)},${r(b.y)})">${GRIP}</g>`
     ;(isFrame(n) ? frames : nodes).push(g)
     if (seq && n.kind === "lifeline") {
       const x = r(lifelineX(b))
@@ -340,11 +342,19 @@ export function renderScene(doc, L, {sel = new Set(), exporting = false} = {}) {
     .map(e => edgeMarkup(e, L.routes.get(e.id), sel.has(e.id) ? "sel" : "", exporting))
 
   return seq
-    ? `<g class="layer-lifelines">${lifelines}</g><g class="layer-frames">${frames.join("")}</g><g class="layer-nodes">${nodes.join("")}</g><g class="layer-edges">${edges.join("")}</g>`
-    : `<g class="layer-frames">${frames.join("")}</g><g class="layer-nodes">${nodes.join("")}</g><g class="layer-edges">${edges.join("")}</g>`
+    ? `<g class="layer-lifelines">${lifelines}</g><g class="layer-frames">${frames.join("")}</g><g class="layer-nodes">${nodes.join("")}</g><g class="layer-edges">${edges.join("")}</g><g class="layer-grips">${grips}</g>`
+    : `<g class="layer-frames">${frames.join("")}</g><g class="layer-nodes">${nodes.join("")}</g><g class="layer-edges">${edges.join("")}</g><g class="layer-grips">${grips}</g>`
 }
 
 // The four connection points of a node, shown on hover: drag one to another node.
+// A handle above a shape's top-left corner, on hover and when selected: to drag and
+// right-click any shape, also one whose inside lets clicks through (a fragment) or
+// that is small (a start dot). Drawn above the connectors; the editor shows it for the
+// shape under the pointer. Its hit area reaches down to the shape.
+const GRIP = `<rect class="grip-hit" x="-4" y="-22" width="34" height="24"/><rect class="grip-pill" x="0" y="-17" width="26" height="12" rx="4"/>${[0, 1, 2]
+  .flatMap(i => [0, 1].map(j => `<circle class="grip-dot" cx="${8 + i * 5}" cy="${-13.5 + j * 5}" r="1.1"/>`))
+  .join("")}`
+
 function portsOf(n, b) {
   if (n.kind === "note") return ""
   const pts = [

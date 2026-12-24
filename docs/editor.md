@@ -35,6 +35,7 @@ but sequence) can be added too: double-click or right-click the canvas and searc
 | Edit a multiplicity | Double-click it, at the end of the connector |
 | Select several | Shift+click, or Shift+drag an area |
 | Move a group | Moving a package, system boundary, partition or fragment moves what's inside |
+| Grab any shape | The grip (⠿) above its top-left corner shows on hover: drag it to move the shape, right-click it for the shape's menu. Handy for packages and fragments, whose inside belongs to the canvas, and for small shapes |
 | Line things up | Select several, then Align or Distribute in the panel |
 
 On a **sequence diagram**, drag from one lifeline to another to send a message, and drag

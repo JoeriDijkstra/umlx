@@ -46,6 +46,10 @@ export class Editor {
     root.addEventListener("pointerdown", e => this.down(e))
     root.addEventListener("wheel", e => this.wheel(e), {passive: false})
     root.addEventListener("contextmenu", e => this.contextmenu(e))
+    // The grip of the shape under the pointer (render.js): a rule, so it survives redraws.
+    this.hoverStyle = document.head.appendChild(document.createElement("style"))
+    root.addEventListener("pointermove", e => this.hoverAt(e))
+    root.addEventListener("pointerleave", () => this.setHover(null))
     root.addEventListener("click", e => {
       const z = e.target.closest("[data-zoom]")?.dataset.zoom
       if (z) this.zoom(z)
@@ -978,16 +982,32 @@ export class Editor {
     return true
   }
 
-  // The smallest shape whose box holds diagram point `p`.
-  innermostAt(p) {
+  // The smallest shape whose box holds diagram point `p`; with `grip`, also counting
+  // the grip above its top-left corner.
+  innermostAt(p, grip = false) {
     let best = null
     let area = Infinity
     for (const n of this.doc.nodes) {
       const b = this.L.boxes.get(n.id)
-      if (!b || p.x < b.x || p.y < b.y || p.x > b.x + b.w || p.y > b.y + b.h) continue
+      if (!b) continue
+      const inBox = p.x >= b.x && p.y >= b.y && p.x <= b.x + b.w && p.y <= b.y + b.h
+      const onGrip = grip && p.x >= b.x - 4 && p.x <= b.x + 30 && p.y >= b.y - 22 && p.y < b.y
+      if (!inBox && !onGrip) continue
       if (b.w * b.h < area) (best = n.id), (area = b.w * b.h)
     }
     return best
+  }
+
+  hoverAt(e) {
+    if (!this.doc || !this.L) return
+    const el = e.target.closest?.("[data-node]")
+    this.setHover(el ? el.dataset.node : e.target.closest?.(".dock, .canvas-controls, #minimap") ? null : this.innermostAt(this.point(e), true))
+  }
+
+  setHover(id) {
+    if (id === this.hoverId) return
+    this.hoverId = id
+    this.hoverStyle.textContent = id ? `.grip[data-node="${CSS.escape(id)}"]{opacity:1;pointer-events:all}` : ""
   }
 
   // --- Inline text editing -----------------------------------------------------------------
