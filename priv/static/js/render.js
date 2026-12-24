@@ -2,7 +2,7 @@
 // the editing furniture (`exporting`), the exported image. Colours come from CSS
 // variables with light fallbacks: the editor themes them, an export is on white.
 
-import {EDGE_KINDS, FONT_FAMILY, LINE, NODE_KINDS, classLayout, isFrame, sizeOf, stereotypeOf, textWidth} from "./model.js"
+import {EDGE_KINDS, FONT_FAMILY, LINE, NODE_KINDS, classLayout, isFrame, member, sizeOf, stereotypeOf, textWidth} from "./model.js"
 import {along, boxWithShape, length, r, route, toPath} from "./geometry.js"
 
 export const DIAGRAM_CSS = `
@@ -74,9 +74,8 @@ export function nodeShape(n, {w, h}) {
         const ch = i === L.compartments.length - 1 ? h - c.y : c.h
         out += `<line class="divider" x1="0" x2="${w}" y1="${c.y}" y2="${c.y}"/>`
         c.lines.forEach((l, j) => {
-          const st = /^\s*(static\s|\{static\})/.test(l) ? ` text-decoration="underline"` : ""
-          const ab = /\{abstract\}/.test(l) ? " i" : ""
-          out += text(12, c.y + 5 + j * LINE + 13, l.replace(/\{static\}\s*/, ""), ab, st)
+          const m = member(l)
+          out += text(12, c.y + 5 + j * LINE + 13, m.text, m.ab ? "i" : "", m.st ? ` text-decoration="underline"` : "")
         })
         out += hit(c.part, 0, c.y, w, ch)
       })

@@ -4,6 +4,7 @@
 import {EDGE_KINDS, FRAGMENT_OPERATORS, LIFELINE_SHAPES, NODE_KINDS, sizeOf} from "./model.js"
 import {edgePreview, esc} from "./render.js"
 import {icon} from "./icons.js"
+import {Entries, listHTML, listKind, parse} from "./entries.js"
 
 const MULTIPLICITIES = ["1", "0..1", "*", "0..*", "1..*"]
 
@@ -15,12 +16,15 @@ export class Inspector {
     panel.addEventListener("input", e => this.input(e))
     panel.addEventListener("change", e => this.input(e, true))
     panel.addEventListener("click", e => this.click(e))
+    this.lists = {}
+    this.entries = new Entries(panel, () => this.lists, (field, typing) => this.commitList(field, typing))
   }
 
   // Rebuilt when the selection changes, or the document under it; not while a field
   // in it is being typed in (that would take the focus away).
   update(ids) {
     const key = ids.join(",")
+    if (key === this.key && this.committing) return
     if (key === this.key && this.panel.contains(document.activeElement) && document.activeElement !== document.body) return
     this.key = key
     const ed = this.editor
@@ -50,6 +54,7 @@ export class Inspector {
     const f = kind.fields
     let body = ""
     const val = k => esc(n[k] ?? "")
+    this.lists = {}
     if (n.kind === "fragment") {
       body += this.field("Operator", `<input class="input" data-field="name" value="${val("name")}" list="fragment-ops">
         <datalist id="fragment-ops">${FRAGMENT_OPERATORS.map(o => `<option value="${o}">`).join("")}</datalist>`)
@@ -70,14 +75,8 @@ export class Inspector {
       if (f.includes("shape")) {
         body += this.field("Drawn as", `<select class="select" data-field="shape">${LIFELINE_SHAPES.map(s => `<option ${n.shape === s ? "selected" : ""}>${s}</option>`).join("")}</select>`)
       }
-      if (f.includes("attributes")) {
-        const label = kind.attributesLabel || "Attributes"
-        const help = n.kind === "enum" ? "One value per line" : n.kind === "state" ? "e.g. entry / start timer" : "One per line: + name: Type. Start with static to underline."
-        body += this.field(label, `<textarea class="textarea" data-field="attributes" rows="4">${esc((n.attributes || []).join("\n"))}</textarea>`, help)
-      }
-      if (f.includes("methods")) {
-        body += this.field("Operations", `<textarea class="textarea" data-field="methods" rows="4">${esc((n.methods || []).join("\n"))}</textarea>`, "One per line: + name(arg: Type): Result. {abstract} for italics.")
-      }
+      if (f.includes("attributes")) body += this.listField(n, "attributes", kind.attributesLabel || "Attributes")
+      if (f.includes("methods")) body += this.listField(n, "methods", "Operations")
       if (f.includes("text")) body += this.field("Text", `<textarea class="textarea" data-field="text" rows="4" style="font-family:inherit;font-size:13px">${val("text")}</textarea>`)
     }
     const s = sizeOf(n)
@@ -85,6 +84,45 @@ export class Inspector {
       n.w || n.h ? ` <button class="btn btn-ghost btn-xs" data-action="fit-size" style="height:1.25rem">Fit to text</button>` : ""
     }</dd></div>`
     return this.head(kind.label, this.trash(`Delete ${kind.label.toLowerCase()}`)) + `<div class="panel-body">${body}</div>`
+  }
+
+  // Attributes, operations, enum values, activities: a list of rows, or (switched in
+  // its header, and remembered) one line each in a text box.
+  listField(n, field, label) {
+    const kind = listKind(n.kind, field)
+    const items = [...(n[field] || [])]
+    this.lists[field] = {kind, items}
+    const asText = localStorage.getItem("umlx.listsAsText") === "1"
+    const toggle = `<button type="button" class="field-link" data-action="list-text" aria-pressed="${asText}">${asText ? "Edit as list" : "Edit as text"}</button>`
+    const help = asText
+      ? kind.members
+        ? `One per line. ${field === "methods" ? "+ name(arg: Type): Result" : "- name: Type"}; {static} underlines${field === "methods" ? ", {abstract} italicises" : ""}.`
+        : "One per line."
+      : Object.keys(this.lists).length === 1
+        ? `<span class="kbd">Enter</span> adds a row; drag the grip or press <span class="kbd">Alt</span> <span class="kbd">↑</span><span class="kbd">↓</span> to reorder.`
+        : ""
+    const control = asText
+      ? `<textarea class="textarea" data-field="${field}" rows="${Math.max(3, Math.min(10, items.length + 1))}">${esc(items.join("\n"))}</textarea>`
+      : listHTML(field, kind, items)
+    return `<div class="field list-field"><div class="field-head"><label>${esc(label)}${items.length ? ` <span class="count">${items.length}</span>` : ""}</label>${toggle}</div>${control}${help ? `<span class="help">${help}</span>` : ""}</div>`
+  }
+
+  commitList(field, typing) {
+    const n = this.editor.node(this.key)
+    const list = this.lists[field]
+    if (!n || !list) return
+    const keep = list.kind.members ? s => parse(s).rest.trim() : s => s.trim()
+    this.committing = true
+    try {
+      this.editor.change(() => (n[field] = list.items.filter(keep).map(s => s.trimEnd())), typing ? `${this.key}:${field}` : undefined)
+    } finally {
+      this.committing = false
+    }
+    const count = this.panel.querySelector(`.entries[data-list="${field}"]`)?.closest(".field")?.querySelector("label")
+    if (count) {
+      const c = n[field].length
+      count.innerHTML = `${esc(count.firstChild.textContent.trim())}${c ? ` <span class="count">${c}</span>` : ""}`
+    }
   }
 
   edgePanel(e) {
@@ -193,6 +231,11 @@ export class Inspector {
     const kind = e.target.closest("[data-kind]")?.dataset.kind
     const align = e.target.closest("[data-align]")?.dataset.align
     if (action === "delete") ed.deleteSelection()
+    if (action === "list-text") {
+      localStorage.setItem("umlx.listsAsText", localStorage.getItem("umlx.listsAsText") === "1" ? "0" : "1")
+      this.key = null
+      this.update([...ed.sel])
+    }
     if (action === "reverse") ed.act("reverse")
     if (action === "straighten") ed.act("straighten")
     if (action === "fit-size") {

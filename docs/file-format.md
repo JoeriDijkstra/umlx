@@ -54,8 +54,8 @@ and complete their fields as you type. You can get it from:
 | `name` | | a class's or state's name, a participant, a fragment's operator (`alt`, `loop`, …) |
 | `stereotype` | | shown as «stereotype» |
 | `abstract` | | `true` sets a class's name in italics |
-| `attributes` | | lines: attributes, enum values, a state's activities |
-| `methods` | | lines: operations |
+| `attributes` | | lines: attributes (`- {static} count: int`), enum values, a state's activities |
+| `methods` | | lines: operations (`+ {abstract} area(): float`) |
 | `text` | | a note's text, a fragment's guard |
 | `shape` | | a participant's look: `box`, `actor` or `database` |
 

@@ -106,6 +106,15 @@ export function textWidth(text, weight = 400, size = FONT_SIZE, style = "normal"
 const linesOf = s => String(s ?? "").split("\n")
 const widest = (lines, weight, size) => Math.max(0, ...lines.map(l => textWidth(l, weight, size)))
 
+// One attribute or operation line, as drawn: without its {static} / {abstract} markers,
+// which underline and italicise it instead. A leading "static " also underlines.
+export function member(line) {
+  const st = /\{static\}/.test(line) || /^\s*static\s/.test(line)
+  const ab = /\{abstract\}/.test(line)
+  const text = line.replace(/\s*\{(static|abstract)\}\s*/g, " ").trim()
+  return {text, st, ab}
+}
+
 export function stereotypeOf(n) {
   if (n.kind === "interface") return "«interface»"
   if (n.kind === "enum") return "«enumeration»"
@@ -133,7 +142,7 @@ export function classLayout(n) {
   const textW = Math.max(
     widest(name, 700) ,
     st ? textWidth(st, 400, 12) : 0,
-    ...compartments.map(c => widest(c.lines, 400))
+    ...compartments.map(c => widest(c.lines.map(l => member(l).text), 400))
   )
   return {st, name, header, compartments, w: textW + 28, h: y}
 }

@@ -37,9 +37,22 @@ but sequence) can be added too: double-click or right-click the canvas and searc
 On a **sequence diagram**, drag from one lifeline to another to send a message, and drag
 a message up or down to reorder it.
 
-Lists (attributes, operations, enum values) take one item per line: `- name: Type`,
-`+ name(arg: Type): Result`. A line starting with `static` is underlined, and one with
-`{abstract}` is set in italics.
+Attributes, operations, enum values and activities are edited as a list in the panel on
+the right:
+
+| To | Do |
+|---|---|
+| add a row | **Add …**, or **Enter** in a row (in the middle of the text, it splits the row) |
+| remove one | the **×** on the row, or **Backspace** in an empty row |
+| reorder | drag the grip on the left, or **Alt+↑/↓** |
+| set the visibility | the symbol in front (**+** public, **−** private, **#** protected, **~** package), or type it first: `# name` |
+| make it static or abstract | the **S** (underlined) and **A** (italic) toggles |
+| paste many | paste several lines into a row: each becomes a row |
+
+**Edit as text** switches to one line per item, for bulk edits; the panel remembers which
+you prefer. In the file, a line is `- name: Type` or `+ name(arg: Type): Result`, with
+`{static}` and `{abstract}` as markers (`+ {static} count(): int`); a line starting with
+`static` is also underlined.
 
 ## Files and folders
 

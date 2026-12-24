@@ -211,14 +211,14 @@
           ]
         },
         "attributes": {
-          "description": "A class's or interface's attributes (`- name: Type`; `static …` is underlined), an enum's values, a state's activities (`entry / …`).",
+          "description": "A class's or interface's attributes (`- name: Type`; `{static}` or a leading `static` underlines), an enum's values, a state's activities (`entry / …`).",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         "methods": {
-          "description": "A class's or interface's operations (`+ name(arg: Type): Result`; `{abstract}` in italics).",
+          "description": "A class's or interface's operations (`+ name(arg: Type): Result`; `{static}` underlines, `{abstract}` italicises).",
           "type": "array",
           "items": {
             "type": "string"
