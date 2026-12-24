@@ -58,3 +58,8 @@ goes out, and the workflow warns that the formula needs updating by hand:
 gh release download v0.2.0 -p checksums.txt
 scripts/formula.sh 0.2.0 checksums.txt > ../homebrew-tools/Formula/umlx.rb
 ```
+
+If a release fails after it was published (say, at the formula), fix the cause and run the
+workflow by hand for the same tag: `gh workflow run release.yml -f tag=v0.2.0`, or Actions →
+Release → Run workflow. It keeps the published files and their checksums, and redoes the
+steps after them.

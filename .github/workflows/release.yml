@@ -7,29 +7,43 @@ name: Release
 # This builds the binaries, publishes them as a GitHub release, and writes the formula
 # to JoeriDijkstra/homebrew-tools (with the HOMEBREW_TAP_TOKEN secret: a fine-grained
 # token with "Contents: read and write" on that repository only).
+#
+# To finish a release that failed after publishing, run this workflow by hand for its tag
+# (Actions → Release → Run workflow, or `gh workflow run release.yml -f tag=v0.2.0`): it
+# keeps the published files and only does the steps after them.
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "An existing tag, e.g. v0.2.0"
+        required: true
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
 
       - name: Version
         id: version
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           in_mix="$(sed -n 's/^ *version: "\(.*\)",$/\1/p' mix.exs | head -1)"
           if [ "$version" != "$in_mix" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $in_mix in mix.exs"
+            echo "::error::Tag $TAG doesn't match version $in_mix in mix.exs"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -52,10 +66,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "umlx ${{ steps.version.outputs.version }}" \
-            --generate-notes \
-            --verify-tag
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # Already published: keep its files, and use its checksums for the formula.
+            echo "::notice::$TAG is already released; keeping its files."
+            gh release download "$TAG" -p checksums.txt -D dist --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "umlx ${{ steps.version.outputs.version }}" \
+              --generate-notes \
+              --verify-tag
+          fi
 
       - name: Install script works against this release
         run: |
@@ -78,5 +98,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Formula/umlx.rb
+          if git diff --cached --quiet; then
+            echo "The formula is already up to date."
+            exit 0
+          fi
           git commit -q -m "umlx $VERSION"
           git push -q origin HEAD
