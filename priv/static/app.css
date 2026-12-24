@@ -460,11 +460,8 @@ button { font: inherit; color: inherit; }
 
 /* ---- Lists in the inspector: attributes, operations, values ---- */
 
-.field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.field-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .field-head label { font-size: 12px; color: var(--muted); }
-.field-head .count { margin-left: 0.125rem; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
-.field-link { padding: 0; border: 0; background: none; color: var(--faint); font: inherit; font-size: 11px; cursor: pointer; }
-.field-link:hover { color: var(--primary); text-decoration: underline; }
 
 .entries {
   display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none;
@@ -526,13 +523,32 @@ button { font: inherit; color: inherit; }
 .entry.dropped { animation: entry-dropped 0.4s ease; }
 @keyframes entry-dropped { from { background: color-mix(in oklab, var(--primary) 14%, transparent); } }
 
-.entry-add {
-  display: flex; align-items: center; gap: 0.375rem; height: 1.75rem; padding: 0 0.5rem;
+.entries:empty + .entry-empty { display: block; }
+.entry-empty {
+  display: none; width: 100%; padding: 0.5rem; text-align: left;
   border: 1px dashed var(--base-300); border-radius: var(--radius-lg); background: none;
-  color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
+  color: var(--faint); font: inherit; font-size: 12px; cursor: pointer;
 }
-.entries:not(:empty) + .entry-add { border-style: none; height: 1.5rem; padding: 0 0.25rem; }
-.entry-add:hover { color: var(--primary); background: var(--base-200); }
+.entry-empty span { color: var(--primary); }
+.entry-empty:hover { border-color: color-mix(in oklab, var(--primary) 40%, var(--base-300)); background: var(--base-200); }
+.entry-empty:hover span { text-decoration: underline; }
+
+/* Inspector sections: a small heading with its count and actions, a rule above. */
+.psec { display: flex; flex-direction: column; gap: 0.375rem; padding-top: 0.75rem; border-top: 1px solid var(--base-200); }
+.psec-head { display: flex; align-items: center; gap: 0.125rem; min-height: 1.5rem; }
+.psec-head .heading { flex: 1; }
+.psec-head .count { margin-left: 0.375rem; font-weight: 500; letter-spacing: 0; color: var(--faint); opacity: 0.75; font-variant-numeric: tabular-nums; }
+.psec-head .panel-icon[aria-pressed="true"] { color: var(--primary); }
+.psec .textarea { min-height: 5rem; }
+
+.check-sm { gap: 0.375rem; font-size: 12px; color: var(--muted); }
+.check-sm .checkbox { width: 0.875rem; height: 0.875rem; }
+.input.grow { display: block; resize: none; overflow: hidden; field-sizing: content; min-height: 2rem; line-height: 1.25rem; font: inherit; }
+.affix { position: relative; display: flex; align-items: center; }
+.affix > span { position: absolute; color: var(--faint); font-size: 13px; pointer-events: none; }
+.affix > span:first-child { left: 0.5rem; }
+.affix > span:last-child { right: 0.5rem; }
+.affix .input { padding-left: 1.25rem; padding-right: 1.25rem; }
 
 .entry-menu { min-width: 9rem; }
 .entry-menu .menu-item[aria-checked="true"] { background: var(--base-200); font-weight: 500; }

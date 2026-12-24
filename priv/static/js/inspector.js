@@ -62,16 +62,16 @@ export class Inspector {
     } else {
       if (f.includes("name")) {
         const multiline = ["usecase", "action", "state", "component", "node", "database", "actor", "lifeline", "class", "interface", "enum"].includes(n.kind)
-        body += this.field(
-          "Name",
-          multiline
-            ? `<textarea class="textarea" data-field="name" rows="1" style="min-height:2rem;font-family:inherit;font-size:13px">${val("name")}</textarea>`
-            : `<input class="input" data-field="name" value="${val("name")}">`,
-          ""
-        )
+        const abstract = f.includes("abstract")
+          ? `<label class="check check-sm" title="Abstract: the name in italics"><input type="checkbox" class="checkbox" data-field="abstract" ${n.abstract ? "checked" : ""}> Abstract</label>`
+          : ""
+        const control = multiline
+          ? `<textarea class="input grow" data-field="name" rows="1" spellcheck="false">${val("name")}</textarea>`
+          : `<input class="input" data-field="name" value="${val("name")}">`
+        body += `<div class="field"><div class="field-head"><label>Name</label>${abstract}</div>${control}</div>`
       }
-      if (f.includes("stereotype")) body += this.field("Stereotype", `<input class="input" data-field="stereotype" value="${val("stereotype")}" placeholder="e.g. entity, service">`)
-      if (f.includes("abstract")) body += `<label class="check"><input type="checkbox" class="checkbox" data-field="abstract" ${n.abstract ? "checked" : ""}> Abstract</label>`
+      if (f.includes("stereotype"))
+        body += this.field("Stereotype", `<div class="affix"><span>«</span><input class="input" data-field="stereotype" value="${val("stereotype")}" placeholder="entity, service…"><span>»</span></div>`)
       if (f.includes("shape")) {
         body += this.field("Drawn as", `<select class="select" data-field="shape">${LIFELINE_SHAPES.map(s => `<option ${n.shape === s ? "selected" : ""}>${s}</option>`).join("")}</select>`)
       }
@@ -80,9 +80,9 @@ export class Inspector {
       if (f.includes("text")) body += this.field("Text", `<textarea class="textarea" data-field="text" rows="4" style="font-family:inherit;font-size:13px">${val("text")}</textarea>`)
     }
     const s = sizeOf(n)
-    body += `<hr><div class="stats"><dt>Position</dt><dd>${Math.round(n.x)}, ${Math.round(n.y)}</dd><dt>Size</dt><dd>${Math.round(s.w)} × ${Math.round(s.h)}${
+    body += `<section class="psec"><div class="stats"><dt>Position</dt><dd>${Math.round(n.x)}, ${Math.round(n.y)}</dd><dt>Size</dt><dd>${Math.round(s.w)} × ${Math.round(s.h)}${
       n.w || n.h ? ` <button class="btn btn-ghost btn-xs" data-action="fit-size" style="height:1.25rem">Fit to text</button>` : ""
-    }</dd></div>`
+    }</dd></div></section>`
     return this.head(kind.label, this.trash(`Delete ${kind.label.toLowerCase()}`)) + `<div class="panel-body">${body}</div>`
   }
 
@@ -93,18 +93,16 @@ export class Inspector {
     const items = [...(n[field] || [])]
     this.lists[field] = {kind, items}
     const asText = localStorage.getItem("umlx.listsAsText") === "1"
-    const toggle = `<button type="button" class="field-link" data-action="list-text" aria-pressed="${asText}">${asText ? "Edit as list" : "Edit as text"}</button>`
-    const help = asText
-      ? kind.members
-        ? `One per line. ${field === "methods" ? "+ name(arg: Type): Result" : "- name: Type"}; {static} underlines${field === "methods" ? ", {abstract} italicises" : ""}.`
-        : "One per line."
-      : Object.keys(this.lists).length === 1
-        ? `<span class="kbd">Enter</span> adds a row; drag the grip or press <span class="kbd">Alt</span> <span class="kbd">↑</span><span class="kbd">↓</span> to reorder.`
-        : ""
+    const btn = (attrs, ico, label) => `<button type="button" class="panel-icon" ${attrs} title="${label}" aria-label="${label}">${icon(ico, "icon-xs")}</button>`
+    const actions =
+      btn(`data-action="list-text" aria-pressed="${asText}"`, asText ? "list-bullet" : "document-text", asText ? "Edit as a list" : "Edit as text") +
+      (asText ? "" : btn(`data-entry-add="${field}"`, "plus", `Add ${kind.noun} (Enter in a row)`))
     const control = asText
-      ? `<textarea class="textarea" data-field="${field}" rows="${Math.max(3, Math.min(10, items.length + 1))}">${esc(items.join("\n"))}</textarea>`
+      ? `<textarea class="textarea" data-field="${field}" rows="${Math.max(3, Math.min(10, items.length + 1))}" spellcheck="false" placeholder="${esc(
+          kind.members ? (field === "methods" ? "+ name(arg: Type): Result" : "- name: Type") : kind.placeholder
+        )}">${esc(items.join("\n"))}</textarea>`
       : listHTML(field, kind, items)
-    return `<div class="field list-field"><div class="field-head"><label>${esc(label)}${items.length ? ` <span class="count">${items.length}</span>` : ""}</label>${toggle}</div>${control}${help ? `<span class="help">${help}</span>` : ""}</div>`
+    return `<section class="psec"><div class="psec-head"><h3 class="heading">${esc(label)}<span class="count">${items.length || ""}</span></h3>${actions}</div>${control}</section>`
   }
 
   commitList(field, typing) {
@@ -118,11 +116,8 @@ export class Inspector {
     } finally {
       this.committing = false
     }
-    const count = this.panel.querySelector(`.entries[data-list="${field}"]`)?.closest(".field")?.querySelector("label")
-    if (count) {
-      const c = n[field].length
-      count.innerHTML = `${esc(count.firstChild.textContent.trim())}${c ? ` <span class="count">${c}</span>` : ""}`
-    }
+    const count = this.panel.querySelector(`.entries[data-list="${field}"]`)?.closest(".psec")?.querySelector(".count")
+    if (count) count.textContent = n[field].length || ""
   }
 
   edgePanel(e) {

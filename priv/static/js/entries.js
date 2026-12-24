@@ -65,15 +65,15 @@ export function rowHTML(kind, line, i) {
     })
     .join("")
   return `<li class="entry" data-i="${i}">
-    <span class="entry-grip" data-grip title="Drag to reorder (or Alt+↑/↓)">${GRIP}</span>${vis}
-    <input class="entry-input${p.st ? " st" : ""}${p.ab ? " ab" : ""}" data-entry value="${esc(p.rest)}" placeholder="${esc(kind.placeholder)}" spellcheck="false" aria-label="${kind.noun} ${i + 1}">
+    <span class="entry-grip" data-grip title="Drag to reorder, or Alt+↑/↓">${GRIP}</span>${vis}
+    <input class="entry-input${p.st ? " st" : ""}${p.ab ? " ab" : ""}" data-entry value="${esc(p.rest)}" placeholder="${esc(kind.placeholder)}" spellcheck="false" aria-label="${kind.noun} ${i + 1}" title="Enter: new row · Backspace on an empty row: remove">
     ${flags}<button type="button" class="entry-del" data-entry-del title="Remove" aria-label="Remove ${kind.noun}">${icon("x-mark", "icon-xs")}</button>
   </li>`
 }
 
 export function listHTML(field, kind, items) {
   return `<ul class="entries" data-list="${field}">${items.map((l, i) => rowHTML(kind, l, i)).join("")}</ul>
-    <button type="button" class="entry-add" data-entry-add="${field}">${icon("plus", "icon-xs")} Add ${kind.noun}</button>`
+    <button type="button" class="entry-empty" data-entry-add="${field}">No ${kind.noun === "activity" ? "activities" : kind.noun + "s"} yet. <span>Add one</span></button>`
 }
 
 // The events of every list in `panel`. `lists()` gives the panel's current lists

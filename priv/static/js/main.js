@@ -808,6 +808,10 @@ function showHelp() {
       ${k("Ctrl+K", "Go to a diagram")}${k("Ctrl+C Ctrl+V", "Copy, paste")}${k("Ctrl+A", "Select all")}
       ${k("Ctrl+Z", "Undo")}${k("Ctrl+Shift+Z", "Redo")}
       ${k("Arrows", "Nudge (Shift: a grid step)")}${k("Ctrl+S", "Save now")}
+      <h3>Attribute and operation lists</h3>
+      ${k("Enter", "New row (splits at the caret)")}${k("Backspace", "Remove an empty row")}
+      ${k("Alt+↑ Alt+↓", "Move a row")}${k("↑ ↓", "Previous, next row")}
+      ${k("+ - # ~", "Typed first: the visibility")}${k("Drag", "Reorder, by the grip")}
     </div>
     <p class="text-muted" style="margin:0;font-size:12px">Changes save by themselves. Connect shapes by dragging the dots that show on hover; drag a connector's segment to bend it, and its end to attach it elsewhere. Right-click anything for more.</p></div>`
   d.showModal()
