@@ -988,7 +988,8 @@ export class Editor {
         ta.setSelectionRange(Math.max(0, at), Math.max(0, at))
       }
       this.applyInline(ta.value)
-      this.sizeInline()
+      // The shape may have grown: follow what is drawn now.
+      this.placeInline()
     })
     ta.addEventListener("keydown", e => {
       e.stopPropagation()
@@ -1144,6 +1145,9 @@ export class Editor {
       const el = this.scene.querySelector(`[data-node="${CSS.escape(ed.id)}"] [data-part="${ed.part}"]${row}`)
       const nodeEl = this.scene.querySelector(`[data-node="${CSS.escape(ed.id)}"]`)
       rect = (el || nodeEl)?.getBoundingClientRect()
+      // A name: just around its drawn text, not the whole header.
+      const words = ed.part === "name" && rect && this.textRect(nodeEl, rect, String(this.node(ed.id)?.name ?? ed.value))
+      if (words) rect = {...words, center: ed.center}
     }
     if (!rect) return
     this.inlineRect = rect
@@ -1154,10 +1158,27 @@ export class Editor {
       // The line's hit area starts 4 left of the text and 1 below its line box.
       ta.style.padding = `0 ${4 * k}px 0 ${8 * k}px`
       rect = this.inlineRect = {left: rect.left, top: rect.top - k, width: rect.width, height: LINE * k, one: true}
-    } else ta.style.padding = ""
+    } else ta.style.padding = rect.tight ? `${k}px ${4 * k}px` : ""
     ta.style.left = `${rect.left}px`
     ta.style.top = `${rect.top}px`
     this.sizeInline()
+  }
+
+  // Where the lines of `text` are drawn inside `area`, a little larger; null if not found.
+  textRect(nodeEl, area, text) {
+    const want = new Set(text.split("\n").filter(Boolean))
+    if (!nodeEl || !want.size) return null
+    const boxes = [...nodeEl.querySelectorAll("text")]
+      .filter(t => want.has(t.textContent))
+      .map(t => t.getBoundingClientRect())
+      .filter(b => b.top >= area.top - 2 && b.bottom <= area.bottom + 2)
+    if (!boxes.length) return null
+    const k = this.view.k
+    const left = Math.min(...boxes.map(b => b.left)) - 4 * k
+    const right = Math.max(...boxes.map(b => b.right)) + 4 * k
+    const top = Math.min(...boxes.map(b => b.top)) - 1 * k
+    const bottom = Math.max(...boxes.map(b => b.bottom)) + 1 * k
+    return {left, top, width: Math.max(right - left, 40 * k), height: bottom - top, tight: true}
   }
 
   sizeInline() {
@@ -1166,8 +1187,11 @@ export class Editor {
     if (!rect) return
     ta.style.width = "0px"
     ta.style.height = "0px"
-    ta.style.width = `${Math.max(rect.width, ta.scrollWidth + 12)}px`
-    ta.style.height = rect.one ? `${rect.height}px` : `${Math.max(Math.min(rect.height, 400), ta.scrollHeight + 4)}px`
+    const width = Math.max(rect.width, ta.scrollWidth + (rect.tight ? 2 : 12))
+    ta.style.width = `${width}px`
+    // Centred text grows both ways from its middle.
+    if (rect.center) ta.style.left = `${rect.left + rect.width / 2 - width / 2}px`
+    ta.style.height = rect.tight ? `${Math.max(rect.height, ta.scrollHeight)}px` : rect.one ? `${rect.height}px` : `${Math.max(Math.min(rect.height, 400), ta.scrollHeight + 4)}px`
   }
 
   applyInline(value) {
