@@ -36,9 +36,10 @@ jobs:
 
       - uses: ./.github/actions/setup-burrito
 
-      - run: mix test
+      - name: Tests
         env:
           MIX_ENV: test
+        run: mix deps.get && mix test
 
       - run: scripts/package.sh "${{ steps.version.outputs.version }}"
 

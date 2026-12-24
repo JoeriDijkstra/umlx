@@ -14,7 +14,7 @@ runs:
       shell: bash
       run: echo "version=$(awk '$1 == "zig" { print $2 }' .tool-versions)" >> "$GITHUB_OUTPUT"
 
-    - uses: mlugg/setup-zig@v2
+    - uses: mlugg/setup-zig@v2.2.1
       with:
         version: ${{ steps.zig.outputs.version }}
 
