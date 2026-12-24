@@ -420,10 +420,19 @@ button { font: inherit; color: inherit; }
 /* ---- Inline text editing on the canvas ---- */
 
 .inline-editor {
-  position: fixed; z-index: 40; margin: 0; padding: 2px 4px; resize: none; overflow: hidden;
-  border: 1.5px solid var(--primary); border-radius: var(--radius); outline: 0;
-  background: var(--base-100); color: var(--base-content); box-shadow: 0 0 0 4px color-mix(in oklab, var(--primary) 18%, transparent);
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif; white-space: pre; line-height: 1.385;
+  position: fixed; z-index: 40; margin: 0; padding: 2px 6px; resize: none; overflow: hidden;
+  border: 0; border-radius: 4px; outline: 0;
+  background: var(--d-fill); color: var(--d-text); caret-color: var(--primary);
+  box-shadow: 0 0 0 1.5px var(--primary), 0 6px 16px -6px rgb(0 0 0 / 0.25);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  white-space: pre; line-height: 1.385;
+}
+.inline-editor::selection { background: color-mix(in oklab, var(--primary) 26%, transparent); color: inherit; }
+.inline-editor.center { text-align: center; }
+/* One line of a list: right over the drawn text, so nothing moves. */
+.inline-editor.one-line {
+  border-radius: 3px; background: color-mix(in oklab, var(--primary) 6%, var(--d-fill));
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--primary) 70%, transparent);
 }
 
 /* ---- Toasts ---- */
@@ -558,4 +567,3 @@ button { font: inherit; color: inherit; }
 /* A line of a list, on a selected shape: double-click to edit it. */
 .node.sel .hit.row { cursor: text; }
 .node.sel .hit.row:hover { fill: color-mix(in oklab, var(--primary) 9%, transparent); }
-.inline-editor.one-line { padding: 0 4px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 18%, transparent); }

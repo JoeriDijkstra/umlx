@@ -1036,7 +1036,8 @@ export class Editor {
     // A fragment's guard sits in `text`, its operator in `name`.
     const value = Array.isArray(n[part]) ? n[part].join("\n") : n[part] ?? ""
     const multi = part === "attributes" || part === "methods" || part === "text"
-    this.startInline({id, part, multi, value, bold: part === "name" && !["actor", "usecase", "action", "iface", "lifeline", "fragment"].includes(n.kind)})
+    const center = part === "name" && !["package", "fragment"].includes(n.kind)
+    this.startInline({id, part, multi, value, center, bold: part === "name" && !["actor", "usecase", "action", "iface", "lifeline", "fragment"].includes(n.kind)})
   }
 
   editEdge(id, part = "label") {
@@ -1044,7 +1045,7 @@ export class Editor {
     if (!ed) return
     if (!["label", "fromLabel", "toLabel"].includes(part)) part = "label"
     this.select([id])
-    this.startInline({id, part, multi: false, value: ed[part] || "", edge: true})
+    this.startInline({id, part, multi: false, value: ed[part] || "", edge: true, center: true})
   }
 
   // One attribute, operation or activity. `insert`: a new line at `i`, starting with the
@@ -1113,6 +1114,7 @@ export class Editor {
     ta.hidden = false
     ta.style.fontWeight = editing.bold ? "600" : "400"
     ta.classList.toggle("one-line", editing.row != null)
+    ta.classList.toggle("center", !!editing.center)
     this.placeInline()
     ta.focus()
     if (editing.caretEnd) ta.setSelectionRange(ta.value.length, ta.value.length)
@@ -1148,6 +1150,11 @@ export class Editor {
     const ta = this.inline
     ta.style.fontSize = `${13 * k}px`
     ta.style.lineHeight = `${LINE * k}px`
+    if (ed.row != null) {
+      // The line's hit area starts 4 left of the text and 1 below its line box.
+      ta.style.padding = `0 ${4 * k}px 0 ${8 * k}px`
+      rect = this.inlineRect = {left: rect.left, top: rect.top - k, width: rect.width, height: LINE * k, one: true}
+    } else ta.style.padding = ""
     ta.style.left = `${rect.left}px`
     ta.style.top = `${rect.top}px`
     this.sizeInline()
@@ -1160,7 +1167,7 @@ export class Editor {
     ta.style.width = "0px"
     ta.style.height = "0px"
     ta.style.width = `${Math.max(rect.width, ta.scrollWidth + 12)}px`
-    ta.style.height = `${Math.max(Math.min(rect.height, 400), ta.scrollHeight + 4)}px`
+    ta.style.height = rect.one ? `${rect.height}px` : `${Math.max(Math.min(rect.height, 400), ta.scrollHeight + 4)}px`
   }
 
   applyInline(value) {
