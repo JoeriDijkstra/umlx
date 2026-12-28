@@ -141,3 +141,26 @@ test("the details come with a selection, and make room for it", async ({page, br
   await fingers(page, [500, ["down", 0, 300, 1050], ["up", 0, 300, 1050]])
   await expect(details).toBeHidden()
 })
+
+test("only a short, single tap opens the details", async ({page, browserName}) => {
+  await openExample(page, "class", browserName)
+  const details = page.locator("#inspector")
+  const [x, y] = await centre(firstShape(page).locator('[data-part="name"]'))
+  // A hold: the menu.
+  await fingers(page, [["down", 0, x, y], 700, ["up", 0, x, y], 700])
+  await expect(page.locator("#context-menu")).toBeVisible()
+  await expect(details).toBeHidden()
+  await page.keyboard.press("Escape")
+  // A double tap: editing, and still no panel once that is done.
+  await fingers(page, [["down", 0, x, y], 40, ["up", 0, x, y], 80, ["down", 0, x, y], 40, ["up", 0, x, y], 700])
+  await expect(editor(page)).toBeVisible()
+  await expect(details).toBeHidden()
+  await page.keyboard.press("Enter")
+  await expect(details).toBeHidden()
+  // A drag.
+  await fingers(page, [500, ["down", 0, x, y], ["move", 0, x + 30, y], ["move", 0, x + 60, y], ["up", 0, x + 60, y], 700])
+  await expect(details).toBeHidden()
+  // A tap, also on what is selected already.
+  await fingers(page, [["down", 0, x + 60, y], 60, ["up", 0, x + 60, y]])
+  await expect(details).toBeVisible()
+})

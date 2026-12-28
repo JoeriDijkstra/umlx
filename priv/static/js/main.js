@@ -12,7 +12,6 @@ import {holdForMenu} from "./touch.js"
 
 const $ = s => document.querySelector(s)
 const SAVE_DELAY = 350
-const DETAILS_WIDTH = 288 // of the details panel (app.css, .panel)
 const compact = matchMedia("(pointer: coarse), (max-width: 1000px)") // as in app.css
 
 const app = {
@@ -520,7 +519,7 @@ const editor = new Editor(canvas, {
   },
   onselect: ids => {
     inspector.update(ids)
-    followSelection()
+    closeIfNone()
   },
   onhistory: (canUndo, canRedo) => {
     $("#undo").disabled = !canUndo
@@ -530,41 +529,54 @@ const editor = new Editor(canvas, {
   onhelp: () => showHelp(),
 })
 // On a tablet or a narrow window (app.css, "Compact") the sidebar and the details panel
-// are out of the way until their button opens them; the details also come and go with
-// the selection.
+// are out of the way until their button opens them; a tap on something also opens its
+// details.
 function toggleDrawer(name, open = !document.body.classList.contains(`${name}-open`)) {
   document.body.classList.toggle(`${name}-open`, open)
   $(`#${name}-toggle`).setAttribute("aria-expanded", open)
 }
 $("#nav-toggle").addEventListener("click", () => toggleDrawer("nav"))
-const details = {pinned: false, key: "", timer: null, pressed: new Set()}
+const details = {pinned: false, timer: null, pressed: new Set(), press: null}
 $("#details-toggle").addEventListener("click", () => {
   clearTimeout(details.timer)
   toggleDrawer("details")
   details.pinned = document.body.classList.contains("details-open")
 })
 
-// Only once every finger is up: a panel sliding in during a drag would be in its way.
-function followSelection() {
-  const key = editor.doc ? [...editor.sel].join("\n") : ""
-  if (details.pressed.size || key === details.key) return
-  details.key = key
+// A short, single tap on something opens its details. Not a drag, not a hold (that is the
+// context menu) and not a double tap (that edits), so this waits for a second tap; the
+// panel would also cover what is about to be tapped.
+const TAP = 450
+canvas.addEventListener("pointerdown", e => {
   clearTimeout(details.timer)
-  if (!key) return void (details.pinned || toggleDrawer("details", false))
-  const show = () => {
-    toggleDrawer("details", true)
-    if (compact.matches) editor.makeRoom($("#inspector").offsetWidth)
-  }
-  // What the panel would cover may be tapped a second time, to edit it: wait for that.
-  if (compact.matches && editor.coveredBy(DETAILS_WIDTH)) details.timer = setTimeout(show, 460)
-  else toggleDrawer("details", true)
-}
-canvas.addEventListener("pointerdown", e => details.pressed.add(e.pointerId), true)
+  details.pressed.add(e.pointerId)
+  const again = details.press && e.timeStamp - details.press.at < TAP
+  const single = e.button === 0 && details.pressed.size === 1 && !again && !e.target.closest(".dock, .canvas-controls, #minimap")
+  details.press = {id: e.pointerId, at: e.timeStamp, x: e.clientX, y: e.clientY, tap: single}
+}, true)
 for (const type of ["pointerup", "pointercancel"])
   window.addEventListener(type, e => {
+    if (!details.pressed.delete(e.pointerId)) return
+    const p = details.press
+    const tap = type === "pointerup" && p.tap && p.id === e.pointerId && e.timeStamp - p.at < TAP && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 10
     // After the editor's own listeners: letting go may still change the selection.
-    if (details.pressed.delete(e.pointerId)) setTimeout(followSelection)
+    setTimeout(closeIfNone)
+    if (tap) details.timer = setTimeout(showDetails, TAP)
   })
+
+function showDetails() {
+  if (!editor.doc || !editor.sel.size) return
+  toggleDrawer("details", true)
+  if (compact.matches) editor.makeRoom($("#inspector").offsetWidth)
+}
+
+// Nothing selected: the panel goes, unless its button opened it. Not during a press, which
+// may be about to select something else.
+function closeIfNone() {
+  if (details.pressed.size || (editor.doc && editor.sel.size)) return
+  clearTimeout(details.timer)
+  if (!details.pinned) toggleDrawer("details", false)
+}
 // The list closes by itself: on opening a diagram, or a press beside it.
 document.addEventListener("pointerdown", e => e.target.closest("#main") && !e.target.closest("#nav-toggle") && toggleDrawer("nav", false), true)
 document.addEventListener("keydown", e => e.key === "Escape" && toggleDrawer("nav", false))

@@ -44,7 +44,7 @@ but sequence) can be added too: double-click or right-click the canvas and searc
 |---|---|
 | Move around and zoom | Drag the canvas with one finger, or use two fingers anywhere, also on a shape |
 | Move a shape | Drag it |
-| Change what's selected | Tap it: the details panel opens, and closes when you tap the canvas |
+| Change its details | Tap it once: the details panel opens, and closes when you tap the canvas |
 | Edit text | Double-tap it |
 | Open the menu | Hold a finger on a shape, a connector, the canvas, or a file in the list |
 | Connect two shapes | Tap a shape and drag one of the dots around it onto the other |

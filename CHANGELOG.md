@@ -15,7 +15,7 @@ within a major version.
 - The editor works by touch: pinch to zoom, two fingers to pan, hold for the context menu,
   double-tap to edit, and bigger handles and buttons.
 - On tablets and in narrow windows, the list of diagrams stays out of the way until you open
-  it, and the details panel comes and goes with the selection.
+  it, and the details panel opens when you tap something.
 
 ### Fixed
 
