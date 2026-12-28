@@ -6,7 +6,7 @@ All notable changes to umlx. The format follows
 ([schema v1](priv/static/schema/v1.json)) and the commands only change in a compatible way
 within a major version.
 
-## Unreleased
+## 1.2.0
 
 ### Added
 
