@@ -33,6 +33,9 @@ and complete their fields as you type. You can get it from:
 | `http://localhost:4848/schema.json` | served by `umlx serve` |
 | `umlx schema` | printed |
 
+[`umlx verify`](commands.md#verify) checks files against it, and also what a schema can't
+say: ids are unique, `from` and `to` name existing nodes, and messages run between lifelines.
+
 ### Stability
 
 Version 1 of the format (`"version": 1`, `schema/v1.json`) is stable from umlx 1.0 on.

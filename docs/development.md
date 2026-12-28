@@ -17,6 +17,7 @@ from `priv/static`, so a reload shows changes; changes to Elixir code need a res
 | `lib/umlx/router.ex` | The HTTP API and the local-only checks (Plug + Bandit) |
 | `lib/umlx/diagrams.ex` | Files and folders: listing, reading, saving, renaming |
 | `lib/umlx/format.ex`, `formats.ex`, `formats/` | [File formats](formats.md) |
+| `lib/umlx/verify.ex` | The checks of `umlx verify` |
 | `lib/umlx/watcher.ex`, `socket.ex` | Noticing changes on disk and telling open editors |
 | `lib/umlx/templates.ex` | Blank diagrams and examples |
 | `priv/static/js/` | The editor: plain ES modules, no build step |

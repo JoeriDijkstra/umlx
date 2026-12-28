@@ -15,6 +15,7 @@ defmodule Umlx.CLI do
     umlx new NAME [options]        Create a diagram file directly
     umlx list [DIR]                List the diagrams in DIR
     umlx export FILE... [options]  Save diagrams as SVG or PNG images
+    umlx verify [PATH...]          Check diagram files, or all of them in a folder
     umlx schema                    Print the JSON Schema of the .uml.json files
     umlx help | --version
 
@@ -38,6 +39,12 @@ defmodule Umlx.CLI do
   Export draws with Chrome, Chromium, Edge or Brave, headless; set UMLX_BROWSER to
   use another. Example: umlx export docs/*.uml.json -o docs/images
 
+  Options for verify:
+    --json             Print the result as JSON, for scripts and agents
+
+  Verify exits with 1 when it finds a problem, else 0. Without a PATH it checks the
+  current directory.
+
   Diagrams are *.uml.json files: one per diagram, in DIR and its subfolders.
   """
 
@@ -59,6 +66,9 @@ defmodule Umlx.CLI do
 
       ["export" | rest] ->
         export(rest)
+
+      ["verify" | rest] ->
+        verify(rest)
 
       ["schema" | _] ->
         say(File.read!(Umlx.schema_path()))
@@ -321,6 +331,70 @@ defmodule Umlx.CLI do
 
     if Enum.all?(results, &(&1 == :ok)), do: :halt, else: {:error, 1}
   end
+
+  defp verify(args) do
+    {opts, paths, invalid} = OptionParser.parse(args, strict: [json: :boolean])
+    paths = if paths == [], do: ["."], else: paths
+
+    with :ok <- check_invalid(invalid) do
+      results =
+        paths
+        |> Enum.flat_map(&diagram_files/1)
+        |> Enum.uniq()
+        |> Enum.map(&%{path: &1, problems: Umlx.Verify.file(&1)})
+
+      ok? = Enum.all?(results, &(&1.problems == []))
+      if opts[:json], do: verify_json(results, ok?), else: verify_text(results, paths)
+      if ok?, do: :halt, else: {:error, 1}
+    end
+  end
+
+  # A folder stands for the diagrams in it; anything else is checked as a file, which
+  # also reports one that isn't there.
+  defp diagram_files(path) do
+    cond do
+      not File.dir?(path) -> [path]
+      path == "." -> Diagrams.paths(path)
+      true -> path |> Diagrams.paths() |> Enum.map(&Path.join(path, &1))
+    end
+  end
+
+  defp verify_json(results, ok?) do
+    files = for r <- results, do: %{path: r.path, ok: r.problems == [], problems: r.problems}
+    IO.puts(Jason.encode!(%{ok: ok?, files: files}, pretty: true))
+  end
+
+  defp verify_text([], paths), do: IO.puts("No diagrams in #{Enum.join(paths, ", ")}.")
+
+  defp verify_text(results, _paths) do
+    bad = Enum.reject(results, &(&1.problems == []))
+
+    for r <- bad do
+      IO.puts(r.path)
+
+      for p <- r.problems do
+        id = if p.id, do: " (#{p.id})", else: ""
+        place = if p.path == "", do: "", else: "#{p.path}#{id}: "
+        IO.puts("  #{place}#{p.message}")
+      end
+
+      IO.puts("")
+    end
+
+    checked = "Checked #{count(length(results), "diagram")}: "
+    problems = bad |> Enum.map(&length(&1.problems)) |> Enum.sum()
+
+    IO.puts(
+      checked <>
+        if(bad == [],
+          do: "no problems.",
+          else: "#{count(problems, "problem")} in #{count(length(bad), "file")}."
+        )
+    )
+  end
+
+  defp count(1, noun), do: "1 #{noun}"
+  defp count(n, noun), do: "#{n} #{noun}s"
 
   defp list(args) do
     with {:ok, dir} <- dir(args) do

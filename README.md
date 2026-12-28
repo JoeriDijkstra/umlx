@@ -31,6 +31,7 @@ The install scripts check the download against the release's checksums and insta
 umlx serve docs/diagrams     # open the editor for a folder (default: the current one)
 umlx new                     # make a diagram, step by step
 umlx list                    # what's here
+umlx verify                  # check every diagram, for CI and agents
 umlx export orders.uml.json  # save it as orders.svg (or -o orders.png)
 ```
 
@@ -41,7 +42,7 @@ shortcut. Try it on the [`examples/`](examples) folder.
 ## Documentation
 
 - [Installing](docs/installing.md): every way to install, platforms, building from source
-- [Commands](docs/commands.md): `serve`, `new`, `list`, `schema`
+- [Commands](docs/commands.md): `serve`, `new`, `list`, `export`, `verify`, `schema`
 - [The editor](docs/editor.md): diagram types, shapes, connectors and shortcuts
 - [File format](docs/file-format.md): the `.uml.json` format and its JSON Schema
 - [Other formats](docs/formats.md): adding readers and writers (Mermaid, …)
