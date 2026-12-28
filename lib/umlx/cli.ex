@@ -22,6 +22,9 @@ defmodule Umlx.CLI do
   Options for serve:
     -p, --port PORT    Port to listen on (default #{@default_port}, or the next free one)
     --no-open          Don't open the browser
+    --allow-host NAME  Also answer to this host name, for a tunnel or private network
+                       (Tailscale, ngrok) to this port; repeat it for more. umlx has no
+                       login: everyone who can reach that name can change your files
 
   Options for new:
     -t, --type TYPE    class (default), usecase, component, state, activity, sequence
@@ -86,12 +89,29 @@ defmodule Umlx.CLI do
 
   defp serve(args) do
     {opts, rest, invalid} =
-      OptionParser.parse(args, strict: [port: :integer, open: :boolean], aliases: [p: :port])
+      OptionParser.parse(args,
+        strict: [port: :integer, open: :boolean, allow_host: :keep],
+        aliases: [p: :port]
+      )
 
     with :ok <- check_invalid(invalid),
+         {:ok, hosts} <- allowed_hosts(Keyword.get_values(opts, :allow_host)),
          {:ok, dir} <- dir(rest) do
+      Application.put_env(:umlx, :allowed_hosts, hosts)
       start_server(dir, opts, nil)
     end
+  end
+
+  defp allowed_hosts(names) do
+    Enum.reduce_while(names, {:ok, []}, fn name, {:ok, hosts} ->
+      case Umlx.Router.allowed_host(name) do
+        {:ok, host} ->
+          {:cont, {:ok, Enum.uniq(hosts ++ [host])}}
+
+        :error ->
+          {:halt, fail("--allow-host needs a host name like my-pc.example.net, not #{name}")}
+      end
+    end)
   end
 
   # `diagram`: the path of one to open in the browser at once.
@@ -112,6 +132,17 @@ defmodule Umlx.CLI do
 
           Press Ctrl+C to stop.
         """)
+
+        case Application.get_env(:umlx, :allowed_hosts, []) do
+          [] ->
+            :ok
+
+          hosts ->
+            IO.puts("""
+              Also answering to #{Enum.join(hosts, ", ")}.
+              umlx has no login: everyone who can reach it there can change these files.
+            """)
+        end
 
         if Keyword.get(opts, :open, true), do: open_browser(url)
         :serve

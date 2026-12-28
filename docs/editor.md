@@ -38,6 +38,21 @@ but sequence) can be added too: double-click or right-click the canvas and searc
 | Grab any shape | The grip (⠿) above its top-left corner shows on hover: drag it to move the shape, right-click it for the shape's menu. Handy for packages and fragments, whose inside belongs to the canvas, and for small shapes |
 | Line things up | Select several, then Align or Distribute in the panel |
 
+### On a tablet
+
+| To | Do |
+|---|---|
+| Move around and zoom | Drag the canvas with one finger, or use two fingers anywhere, also on a shape |
+| Move a shape | Drag it |
+| Change what's selected | Tap it: the details panel opens, and closes when you tap the canvas |
+| Edit text | Double-tap it |
+| Open the menu | Hold a finger on a shape, a connector, the canvas, or a file in the list |
+| Connect two shapes | Tap a shape and drag one of the dots around it onto the other |
+| Open another diagram | The button at the top left shows the list |
+
+A narrow browser window hides the list and the panel in the same way. To reach umlx from a
+tablet, see [From another device](commands.md#from-another-device).
+
 On a **sequence diagram**, drag from one lifeline to another to send a message, and drag
 a message up or down to reorder it.
 

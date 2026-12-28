@@ -129,7 +129,7 @@ button { font: inherit; color: inherit; }
 
 .panel-icon {
   display: grid; place-items: center; width: 1.5rem; height: 1.5rem; flex-shrink: 0;
-  border: 0; border-radius: var(--radius); background: none; color: var(--faint); cursor: pointer;
+  padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--faint); cursor: pointer;
 }
 .panel-icon:hover { background: var(--base-300); color: var(--base-content); }
 .panel-icon.danger:hover { color: var(--error); }
@@ -141,7 +141,8 @@ button { font: inherit; color: inherit; }
 
 /* ---- Layout ---- */
 
-#app { display: flex; height: 100vh; overflow: hidden; }
+#app { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
+.compact-only { display: none; }
 
 #sidebar {
   display: flex; flex-direction: column; gap: 0.5rem; width: 15rem; flex-shrink: 0;
@@ -184,6 +185,7 @@ button { font: inherit; color: inherit; }
 .file[aria-current="page"] { background: var(--base-300); font-weight: 500; }
 .file .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file .type-dot { color: var(--primary); }
+.file .type-dot, .search [data-icon] { display: grid; }
 /* Rename and delete float over the end of the row on hover: the row never changes
    size. They sit on the row's own hover colour, so a long name fades under them. */
 .file .actions {
@@ -227,15 +229,17 @@ button { font: inherit; color: inherit; }
 
 /* ---- Canvas ---- */
 
+/* A dotted background, for the pictures in the wizard; the canvas draws its own (editor.js). */
 .dots {
   background-color: var(--base-200);
   background-image: radial-gradient(circle, color-mix(in oklab, var(--base-content) 16%, transparent) 1px, transparent 1px);
   background-size: 16px 16px;
 }
-.canvas { position: relative; flex: 1; min-width: 0; overflow: clip; touch-action: none; cursor: grab; outline: none; }
+
+.canvas { background: var(--base-200); position: relative; flex: 1; min-width: 0; overflow: clip; touch-action: none; cursor: grab; outline: none; }
 .canvas.panning { cursor: grabbing; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.dots.no-dots { background-image: none; }
+#grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: color-mix(in oklab, var(--base-content) 16%, transparent); }
 .canvas.connecting, .canvas.connecting * { cursor: crosshair !important; }
 #svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: hidden; }
 
@@ -274,6 +278,7 @@ button { font: inherit; color: inherit; }
 /* Selection furniture (the overlay layer). */
 .sel-box { fill: none; stroke: var(--primary); stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
 .handle { fill: var(--base-100); stroke: var(--primary); stroke-width: 1.5; }
+.handle-hit { fill: transparent; }
 .handle-resize { cursor: nwse-resize; }
 .handle-seg-h { cursor: ns-resize; }
 .handle-seg-v { cursor: ew-resize; }
@@ -584,3 +589,50 @@ button { font: inherit; color: inherit; }
 .grip.sel .grip-pill { fill: var(--primary); stroke: var(--primary); }
 .grip.sel .grip-dot { fill: var(--primary-content, #fff); }
 .canvas.panning .grip, .canvas.dragging .grip { cursor: grabbing; }
+
+/* ---- Compact: a tablet, or a narrow window ----
+   The canvas gets the whole width. The list of diagrams slides over it, the details
+   panel sits on top of its right side; both only when their button in the top bar asks
+   for them. Without a diagram open there is no top bar, and the list just shows. */
+
+@media (pointer: coarse), (max-width: 1000px) {
+  .compact-only { display: inline-flex; flex-shrink: 0; }
+  body:not(.no-diagram) #sidebar {
+    position: fixed; z-index: 30; inset: 0 auto 0 0; width: 18rem; box-shadow: var(--shadow);
+    transform: translateX(-100%); visibility: hidden; transition: transform 160ms ease-out, visibility 160ms;
+  }
+  body.nav-open:not(.no-diagram) #sidebar { transform: none; visibility: visible; }
+  #inspector { position: absolute; z-index: 25; inset: 0 0 0 auto; max-width: 85vw; box-shadow: var(--shadow); }
+  body:not(.details-open) #inspector { display: none; }
+  #topbar .title-input { flex: 0 1 14rem; width: 4rem; }
+  #edge-kinds { min-width: 3rem; }
+}
+@media (max-width: 1000px) {
+  .hint, #doc-type { display: none; }
+  #topbar .title-input { flex-basis: 11rem; }
+  #edge-kinds .btn { width: 2rem; padding: 0; flex-shrink: 0; }
+}
+@media (prefers-reduced-motion: reduce) { #sidebar { transition: none !important; } }
+
+/* Fingers: bigger targets, and nothing that only shows on hover. */
+@media (pointer: coarse) {
+  html, body { overflow: hidden; overscroll-behavior: none; }
+  body { touch-action: pan-x pan-y; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  #topbar { height: 3.25rem; }
+  .btn-xs { height: 2.25rem; }
+  .btn-square { width: 2.25rem; }
+  .btn-sm, .search { height: 2.5rem; }
+  .panel-icon, .tree-head .panel-icon, .file .actions .panel-icon { width: 2.25rem; height: 2.25rem; }
+  .file, .folder, .menu-item { padding-top: 0.625rem; padding-bottom: 0.625rem; }
+  .dock { touch-action: pan-y; }
+  .edge-hit { stroke-width: 28; }
+  .lifeline-hit { stroke: transparent; stroke-width: 16; }
+  .menu-item .kbd-hint, #quick-open-hint { display: none; }
+  .entry-flag:not([aria-pressed="true"]), .entry-del { opacity: 1; }
+}
+@media (hover: none) {
+  .node > .ports { display: none; }
+  /* A tap that made these appear would only count as hovering: a second one to open. */
+  .file:hover .actions { display: none; }
+  .file[aria-current="page"] .actions { display: flex; }
+}

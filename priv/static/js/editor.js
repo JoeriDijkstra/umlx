@@ -3,6 +3,7 @@
 //   drag the canvas / scroll       pan          ctrl+scroll, pinch      zoom at the pointer
 //   shift+drag the canvas          select       drag a node's dots      connect
 //   drag a connector's segment     bend it      double-click            edit text / add
+//   touch: two fingers             pan and zoom   hold                  the context menu
 //
 // The editor owns the document while it is open; every change goes through
 // `commit` (undo history, redraw, and `onchange`, which saves).
@@ -19,6 +20,11 @@ const MIN_K = 0.1
 const MAX_K = 4
 const HISTORY = 300
 const MSG_GRID = GRID / 2
+const HOLD = 500 // ms a finger rests before the context menu opens
+const FLOATING = ".dock, .canvas-controls, #minimap"
+
+// How far a pointer goes before a press is a drag: a fingertip is never quite still.
+const slop = (e, px) => (e.pointerType === "touch" ? 10 : px)
 
 const typing = el => el && (el.closest?.("input, textarea, select, [contenteditable]") || el.isContentEditable)
 
@@ -30,6 +36,7 @@ export class Editor {
     this.scene = root.querySelector("#scene")
     this.overlay = root.querySelector("#overlay")
     this.palette = root.querySelector("#palette")
+    this.grid = root.querySelector("#grid")
     this.cb = callbacks
     this.view = {x: 0, y: 0, k: 1}
     this.sel = new Set()
@@ -37,13 +44,18 @@ export class Editor {
     this.redoStack = []
     this.doc = null
     this.minimap = localStorage.getItem("umlx.minimap") === "1"
+    this.touches = new Map() // the fingers on the canvas: pointer id -> {x, y}
+    this.coarse = matchMedia("(pointer: coarse)").matches // bigger handles: the last press was a finger
     root.querySelector("#diagram-css").textContent = DIAGRAM_CSS
 
     this.menu = document.getElementById("add-menu")
     this.ctxMenu = document.getElementById("context-menu")
     this.inline = document.getElementById("inline-editor")
 
+    // First, whatever was pressed (a shape, the dock, the minimap): `track` follows it.
+    root.addEventListener("pointerdown", e => (this.pressId = e.pointerId), true)
     root.addEventListener("pointerdown", e => this.down(e))
+    this.setUpTouch()
     root.addEventListener("wheel", e => this.wheel(e), {passive: false})
     root.addEventListener("contextmenu", e => this.contextmenu(e))
     // The grip of the shape under the pointer (render.js): a rule, so it survives redraws.
@@ -62,7 +74,9 @@ export class Editor {
     document.addEventListener("copy", e => this.copy(e))
     document.addEventListener("cut", e => this.copy(e, true))
     document.addEventListener("paste", e => this.paste(e))
-    new ResizeObserver(() => this.doc && this.drawMinimap()).observe(root)
+    new ResizeObserver(() => this.doc && (this.drawGrid(), this.drawMinimap())).observe(root)
+    // The dots' colour is the theme's.
+    new MutationObserver(() => this.doc && this.drawGrid()).observe(document.documentElement, {attributeFilter: ["data-theme"]})
     this.setUpMenus()
     this.setUpMinimap()
     this.setUpInline()
@@ -86,8 +100,12 @@ export class Editor {
     this.buildPalette()
     this.root.querySelector("#hint").textContent =
       this.doc.type === "sequence"
-        ? "Drag between lifelines to send a message · Shift+drag to select · Ctrl+scroll to zoom"
-        : "Drag to pan · Shift+drag to select · Ctrl+scroll to zoom · Drag a shape's dots to connect"
+        ? this.coarse
+          ? "Drag between lifelines to send a message · Two fingers to move and zoom · Hold for the menu"
+          : "Drag between lifelines to send a message · Shift+drag to select · Ctrl+scroll to zoom"
+        : this.coarse
+          ? "Drag to pan · Pinch to zoom · Double-tap to edit · Hold for the menu"
+          : "Drag to pan · Shift+drag to select · Ctrl+scroll to zoom · Drag a shape's dots to connect"
     this.root.querySelector("#minimap").hidden = !this.minimap
     this.render()
     if (!keep) requestAnimationFrame(() => this.zoom("fit"))
@@ -217,6 +235,24 @@ export class Editor {
     this.applyView()
   }
 
+  // How far the selection reaches under a panel of this width on the right (0: not).
+  coveredBy(width) {
+    const b = this.bounds(this.sel)
+    if (!b) return 1 // just added, not laid out yet
+    const dots = this.coarse ? 24 : 0 // the ones to connect from, beside the shape
+    return Math.max(0, this.view.x + (b.x + b.w) * this.view.k + dots - (this.root.clientWidth - width))
+  }
+
+  // Pans the selection out from under such a panel, but not under the dock.
+  makeRoom(width) {
+    const over = this.coveredBy(width)
+    const b = this.bounds(this.sel)
+    if (!over || !b) return
+    const room = this.view.x + b.x * this.view.k - (this.palette.offsetWidth + 24)
+    this.view.x -= Math.max(0, Math.min(over, room))
+    this.applyView()
+  }
+
   select(ids, add = false) {
     this.sel = add ? new Set([...this.sel, ...ids]) : new Set(ids)
     this.render()
@@ -282,13 +318,49 @@ export class Editor {
     })
   }
 
+  // The dots behind the diagram. Drawn, not a repeating CSS background: Safari rounds the
+  // size of its tiles to whole pixels, and the dots then drift away from the shapes. Once
+  // per frame, however many fingers move.
+  drawGrid() {
+    this.gridFrame ??= requestAnimationFrame(() => {
+      this.gridFrame = null
+      this.paintGrid()
+    })
+  }
+
+  // One row of dots, copied down the canvas: many times faster than drawing them all.
+  paintGrid() {
+    const el = this.grid
+    const {x, y, k} = this.view
+    const dpr = window.devicePixelRatio || 1
+    const w = Math.round(this.root.clientWidth * dpr)
+    const h = Math.round(this.root.clientHeight * dpr)
+    if (el.width !== w || el.height !== h) (el.width = w), (el.height = h)
+    const ctx = el.getContext("2d")
+    ctx.clearRect(0, 0, w, h)
+    // Zoomed far out the dots crowd into a pattern: a plain background instead.
+    if (k < 0.5 || !w || !h) return
+    const step = GRID * k * dpr
+    const first = v => ((((v * dpr + step / 2) % step) + step) % step) - step
+    const size = Math.ceil(2 * dpr) + 2
+    const row = (this.gridRow ||= document.createElement("canvas"))
+    ;(row.width = w), (row.height = size) // also clears it
+    const rc = row.getContext("2d")
+    rc.strokeStyle = getComputedStyle(el).color
+    rc.lineWidth = 2 * dpr
+    rc.lineCap = "round"
+    rc.setLineDash([0, step]) // round ends of no length: dots
+    rc.beginPath()
+    rc.moveTo(first(x), size / 2)
+    rc.lineTo(w + step, size / 2)
+    rc.stroke()
+    for (let py = first(y); py < h + step; py += step) ctx.drawImage(row, 0, Math.round(py - size / 2))
+  }
+
   applyView() {
     const {x, y, k} = this.view
     this.viewport.setAttribute("transform", `translate(${r(x)},${r(y)}) scale(${k})`)
-    this.root.style.backgroundPosition = `${x}px ${y}px`
-    this.root.style.backgroundSize = `${GRID * k}px ${GRID * k}px`
-    // Zoomed far out the dots crowd into a pattern: a plain background instead.
-    this.root.classList.toggle("no-dots", k < 0.5)
+    this.drawGrid()
     this.root.querySelector("#zoom-level").textContent = `${Math.round(k * 100)}%`
     this.drawOverlay()
     this.drawMinimap()
@@ -299,6 +371,9 @@ export class Editor {
   drawOverlay(extra = "") {
     if (!this.L) return
     const s = 1 / this.view.k
+    const big = this.coarse ? 1.6 : 1
+    // For a finger, a handle also has an invisible, wider area around it.
+    const hit = (data, x, y) => (this.coarse ? `<circle class="handle-hit" ${data} cx="${r(x)}" cy="${r(y)}" r="${r(18 * s)}"/>` : "")
     let out = ""
     const selNodes = [...this.sel].map(id => this.node(id)).filter(Boolean)
     const selEdges = [...this.sel].map(id => this.edge(id)).filter(Boolean)
@@ -308,8 +383,18 @@ export class Editor {
       const p = 4 * s
       out += `<rect class="sel-box" x="${r(b.x - p)}" y="${r(b.y - p)}" width="${r(b.w + p * 2)}" height="${r(b.h + p * 2)}" vector-effect="non-scaling-stroke"/>`
       if (selNodes.length === 1 && !NODE_KINDS[n.kind].fixed && n.kind !== "lifeline") {
-        const h = 9 * s
+        const h = 9 * s * big
+        out += hit(`data-handle="resize" data-id="${esc(n.id)}"`, b.x + b.w, b.y + b.h)
         out += `<rect class="handle handle-resize" data-handle="resize" data-id="${esc(n.id)}" x="${r(b.x + b.w - h / 2)}" y="${r(b.y + b.h - h / 2)}" width="${r(h)}" height="${r(h)}" rx="${r(2 * s)}" vector-effect="non-scaling-stroke"/>`
+      }
+      // The dots to connect from show on hover; a finger can't hover, so the selected
+      // shape gets them, just outside it: a small shape can still be dragged.
+      if (this.coarse && selNodes.length === 1 && this.doc.type !== "sequence" && n.kind !== "note") {
+        const gap = 20 * s
+        for (const [x, y] of [[b.x + b.w / 2, b.y - gap], [b.x + b.w + gap, b.y + b.h / 2], [b.x + b.w / 2, b.y + b.h + gap], [b.x - gap, b.y + b.h / 2]]) {
+          out += hit(`data-port="${esc(n.id)}"`, x, y)
+          out += `<circle class="port" data-port="${esc(n.id)}" cx="${r(x)}" cy="${r(y)}" r="${r(7 * s)}" vector-effect="non-scaling-stroke"/>`
+        }
       }
     }
     if (selEdges.length === 1 && selNodes.length === 0) {
@@ -322,11 +407,13 @@ export class Editor {
           const len = Math.abs(b.x - a.x) + Math.abs(b.y - a.y)
           if (len < 20 * s || e.from === e.to) continue
           const horiz = Math.abs(a.y - b.y) < 0.5
-          const [w, h] = horiz ? [16 * s, 7 * s] : [7 * s, 16 * s]
+          const [w, h] = (horiz ? [16, 7] : [7, 16]).map(v => v * s * big)
+          out += hit(`data-handle="seg" data-id="${esc(e.id)}" data-i="${i}"`, (a.x + b.x) / 2, (a.y + b.y) / 2)
           out += `<rect class="handle handle-seg-${horiz ? "h" : "v"}" data-handle="seg" data-id="${esc(e.id)}" data-i="${i}" x="${r((a.x + b.x) / 2 - w / 2)}" y="${r((a.y + b.y) / 2 - h / 2)}" width="${r(w)}" height="${r(h)}" rx="${r(3 * s)}" vector-effect="non-scaling-stroke"/>`
         }
         for (const [end, p] of [["from", pts[0]], ["to", pts[pts.length - 1]]]) {
-          out += `<circle class="handle handle-end" data-handle="end" data-end="${end}" data-id="${esc(e.id)}" cx="${r(p.x)}" cy="${r(p.y)}" r="${r(4.5 * s)}" vector-effect="non-scaling-stroke"/>`
+          out += hit(`data-handle="end" data-end="${end}" data-id="${esc(e.id)}"`, p.x, p.y)
+          out += `<circle class="handle handle-end" data-handle="end" data-end="${end}" data-id="${esc(e.id)}" cx="${r(p.x)}" cy="${r(p.y)}" r="${r(4.5 * s * big)}" vector-effect="non-scaling-stroke"/>`
         }
       } else if (pts) {
         const m = {x: (pts[0].x + pts[pts.length - 1].x) / 2 + (e.from === e.to ? 44 : 0), y: pts[0].y}
@@ -414,29 +501,138 @@ export class Editor {
 
   track(move, up, cursor) {
     if (cursor) this.root.classList.add(cursor)
-    const mv = e => move(e)
-    const done = e => {
+    // Only the pointer that was pressed: another finger is not this drag.
+    const id = this.pressId
+    const mv = e => e.pointerId === id && move(e)
+    const stop = () => {
       window.removeEventListener("pointermove", mv)
       window.removeEventListener("pointerup", done)
       window.removeEventListener("pointercancel", done)
       if (cursor) this.root.classList.remove(cursor)
       this.dragging = null
+      if (this.stopTracking === stop) this.stopTracking = null
+    }
+    const done = e => {
+      if (e.pointerId !== id) return
+      stop()
       up(e)
     }
+    this.stopTracking = stop
     window.addEventListener("pointermove", mv)
     window.addEventListener("pointerup", done)
     window.addEventListener("pointercancel", done)
   }
 
+  // Fingers: two of them pan and zoom, one held still opens the context menu. A single
+  // finger otherwise does what a mouse does, through `down`.
+  setUpTouch() {
+    const root = this.root
+    window.addEventListener("pointermove", e => {
+      const t = this.touches.get(e.pointerId)
+      if (!t) return
+      t.x = e.clientX
+      t.y = e.clientY
+      if (this.pinch) return this.pinchMove()
+      if (Math.hypot(t.x - this.press.x, t.y - this.press.y) > 10) {
+        this.press.moved = true
+        clearTimeout(this.holding)
+      }
+    })
+    const up = e => {
+      if (!this.touches.delete(e.pointerId)) return
+      clearTimeout(this.holding)
+      // One finger left of two: it goes on panning.
+      if (this.pinch) this.pinch = this.touches.size ? this.pinchAt() : null
+    }
+    window.addEventListener("pointerup", up)
+    window.addEventListener("pointercancel", up)
+    // No click, zoom or focus change of the browser's own after a touch on the canvas.
+    root.addEventListener("touchend", e => !e.target.closest?.(FLOATING) && e.cancelable && e.preventDefault(), {passive: false})
+    // Safari's own pinch: from a trackpad it zooms the canvas; from fingers, `pinchMove` does.
+    let from = 1
+    root.addEventListener("gesturestart", e => (e.preventDefault(), (from = this.view.k)), {passive: false})
+    root.addEventListener("gesturechange", e => {
+      e.preventDefault()
+      if (this.touches.size || !this.doc) return
+      const rect = root.getBoundingClientRect()
+      this.scale(from * e.scale, e.clientX - rect.left, e.clientY - rect.top)
+    }, {passive: false})
+  }
+
+  // A finger lands. True when it's part of a gesture, and not a press of its own.
+  touchDown(e) {
+    if (e.isPrimary) this.touches.clear(), (this.pinch = null)
+    this.touches.set(e.pointerId, {x: e.clientX, y: e.clientY})
+    clearTimeout(this.holding)
+    if (this.touches.size === 1) {
+      if (!this.inline.hidden) this.commitInline()
+      this.press = {x: e.clientX, y: e.clientY, at: e.timeStamp, moved: false, doc: this.snapshot(), sel: [...this.sel]}
+      const {target, clientX, clientY} = e
+      this.holding = setTimeout(() => {
+        const at = document.elementFromPoint(clientX, clientY) || target
+        at.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX, clientY}))
+      }, HOLD)
+      return false
+    }
+    if (!this.pinch) {
+      // Well into dragging something: a second finger is a stray touch.
+      if (this.stopTracking && this.press.moved && e.timeStamp - this.press.at > 300 && !this.root.classList.contains("panning")) return true
+      this.abandon()
+    }
+    this.pinch = this.pinchAt()
+    return true
+  }
+
+  // Drops what the first finger had begun: it turned out to be a pinch or a hold.
+  abandon() {
+    clearTimeout(this.holding)
+    this.stopTracking?.()
+    this.lastPress = null
+    this.highlight(null)
+    if (this.snapshot() !== this.press.doc) this.doc = JSON.parse(this.press.doc)
+    this.sel = new Set(this.press.sel)
+    this.draw()
+    this.emitSelection()
+  }
+
+  // The middle of the fingers, and how far apart they are (0 for one).
+  pinchAt() {
+    const [a, b = a] = [...this.touches.values()]
+    return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y)}
+  }
+
+  pinchMove() {
+    const was = this.pinch
+    const now = (this.pinch = this.pinchAt())
+    const rect = this.root.getBoundingClientRect()
+    this.view.x += now.x - was.x
+    this.view.y += now.y - was.y
+    this.scale(this.view.k * (was.d && now.d ? now.d / was.d : 1), now.x - rect.left, now.y - rect.top)
+  }
+
   down(e) {
-    if (!this.doc || e.target.closest(".dock, .canvas-controls, #minimap")) return
+    if (!this.doc || e.target.closest(FLOATING)) return
+    this.coarse = e.pointerType === "touch"
+    if (e.pointerType !== "mouse") {
+      // A press redraws the shape under it, and a finger's or pen's events go to the
+      // element it landed on, also once that is gone: the canvas takes them instead.
+      try {
+        this.root.setPointerCapture(e.pointerId)
+      } catch {}
+    }
+    if (this.coarse && this.touchDown(e)) return e.preventDefault()
     // A double-click, found from the presses themselves: a press redraws the shape under
     // the pointer, so the browser's click and dblclick events often don't come at all.
     const prev = this.lastPress
     this.lastPress = e.button === 0 ? {t: e.timeStamp, x: e.clientX, y: e.clientY} : null
-    if (prev && !this.space && e.timeStamp - prev.t < 450 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 6) {
+    if (prev && !this.space && e.timeStamp - prev.t < 450 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < (this.coarse ? 24 : 6)) {
       this.lastPress = null
       if (!this.inline.hidden) this.commitInline()
+      if (e.pointerType !== "mouse") {
+        // On letting go: only then does a tablet bring up its keyboard.
+        e.preventDefault()
+        return this.track(() => {}, ev => ev.type === "pointerup" && this.dblclick(ev))
+      }
       if (this.dblclick(e)) return e.preventDefault()
     }
     if (!this.inline.hidden) this.commitInline()
@@ -471,7 +667,7 @@ export class Editor {
     let moved = false
     this.track(
       ev => {
-        if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 3) return
+        if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < slop(e, 3)) return
         moved = true
         this.view.x = start.x + ev.clientX - e.clientX
         this.view.y = start.y + ev.clientY - e.clientY
@@ -553,7 +749,7 @@ export class Editor {
       ev => {
         const dxs = ev.clientX - e.clientX
         const dys = ev.clientY - e.clientY
-        if (!moved && Math.hypot(dxs, dys) < 4) return
+        if (!moved && Math.hypot(dxs, dys) < slop(e, 4)) return
         moved = true
         this.dragging = true
         const free = ev.altKey
@@ -619,7 +815,7 @@ export class Editor {
     this.track(
       ev => {
         const d = horiz ? (ev.clientY - e.clientY) / this.view.k : (ev.clientX - e.clientX) / this.view.k
-        if (!moved && Math.abs(d * this.view.k) < 3) return
+        if (!moved && Math.abs(d * this.view.k) < slop(e, 3)) return
         moved = true
         const v = snap(start + d, !ev.altKey)
         if (horiz) F[a].y = F[b].y = v
@@ -684,6 +880,7 @@ export class Editor {
     let moved = false
     this.track(
       ev => {
+        if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < slop(e, 0)) return
         moved = true
         const p = this.point(ev)
         const {id} = this.nodeAt(ev)
@@ -789,7 +986,7 @@ export class Editor {
     this.track(
       ev => {
         const d = (ev.clientY - e.clientY) / this.view.k
-        if (!moved && Math.abs(d * this.view.k) < 3) return
+        if (!moved && Math.abs(d * this.view.k) < slop(e, 3)) return
         moved = true
         const a = this.L.boxes.get(ed.from)
         ed.y = Math.max(a ? a.y + a.h + MSG_GRID : 0, Math.round((start + d) / MSG_GRID) * MSG_GRID)
@@ -841,7 +1038,7 @@ export class Editor {
       let ghost = null
       this.track(
         ev => {
-          if (!ghost && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return
+          if (!ghost && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < slop(e, 5)) return
           if (!ghost) {
             ghost = document.createElement("div")
             ghost.className = "tile"
@@ -853,8 +1050,9 @@ export class Editor {
           ghost.style.top = `${ev.clientY - 24}px`
         },
         ev => {
+          ghost?.remove()
+          if (ev.type === "pointercancel") return // the finger scrolled the dock
           if (!ghost) return this.addNode(kind, this.center())
-          ghost.remove()
           const {inCanvas} = this.nodeAt(ev)
           if (inCanvas) this.addNode(kind, this.point(ev))
         }
@@ -958,6 +1156,7 @@ export class Editor {
   contextmenu(e) {
     if (!this.doc || e.target.closest(".dock, .canvas-controls, #minimap")) return
     e.preventDefault()
+    if (this.touches.size) this.abandon() // a held finger: not a press or a drag
     const nodeEl = e.target.closest("[data-node]")
     const edgeEl = e.target.closest("[data-edge]")
     const id = nodeEl?.dataset.node || edgeEl?.dataset.edge
@@ -1084,7 +1283,7 @@ export class Editor {
   }
 
   hoverAt(e) {
-    if (!this.doc || !this.L) return
+    if (!this.doc || !this.L || e.pointerType === "touch") return
     const el = e.target.closest?.("[data-node]")
     this.setHover(el ? el.dataset.node : e.target.closest?.(".dock, .canvas-controls, #minimap") ? null : this.innermostAt(this.point(e), true))
   }

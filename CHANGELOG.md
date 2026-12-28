@@ -6,6 +6,22 @@ All notable changes to umlx. The format follows
 ([schema v1](priv/static/schema/v1.json)) and the commands only change in a compatible way
 within a major version.
 
+## Unreleased
+
+### Added
+
+- `umlx serve --allow-host NAME`: also answer to another host name, to use the editor on
+  another device through a private network or tunnel (Tailscale, ngrok).
+- The editor works by touch: pinch to zoom, two fingers to pan, hold for the context menu,
+  double-tap to edit, and bigger handles and buttons.
+- On tablets and in narrow windows, the list of diagrams stays out of the way until you open
+  it, and the details panel comes and goes with the selection.
+
+### Fixed
+
+- Icons in small buttons are centred in Safari.
+- The canvas's dots stay in place while zooming and panning in Safari.
+
 ## 1.1.0
 
 ### Added

@@ -8,12 +8,14 @@
   <link rel="stylesheet" href="/assets/app.css">
   <script>
     // The theme before anything paints: the saved choice, else the system's.
+    // Focusing a small text field makes a tablet zoom the page in, and leaves it there.
+    if (navigator.maxTouchPoints > 1) document.querySelector("meta[name=viewport]").content += ", maximum-scale=1"
     document.documentElement.dataset.theme =
       localStorage.getItem("umlx.theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
   </script>
   <script type="module" src="/assets/js/main.js"></script>
 </head>
-<body class="studio">
+<body class="studio no-diagram">
   <div id="app">
     <nav id="sidebar">
       <div class="brand">
@@ -35,6 +37,7 @@
 
     <main id="main">
       <header id="topbar" hidden>
+        <button id="nav-toggle" class="btn btn-ghost btn-xs btn-square compact-only" title="Diagrams" aria-label="Diagrams" aria-controls="sidebar" aria-expanded="false"></button>
         <input id="doc-name" class="title-input" spellcheck="false" aria-label="Diagram name">
         <span id="doc-type" class="badge"></span>
         <span id="save-state" class="save-state"></span>
@@ -46,13 +49,15 @@
         <div class="sep"></div>
         <button id="export" class="btn btn-ghost btn-xs" title="Export" popovertarget="export-menu"></button>
         <button id="help" class="btn btn-ghost btn-xs btn-square" title="Shortcuts (?)" aria-label="Shortcuts"></button>
+        <button id="details-toggle" class="btn btn-ghost btn-xs btn-square compact-only" title="Details" aria-label="Details" aria-controls="inspector" aria-expanded="false"></button>
       </header>
 
       <div id="banner" hidden></div>
 
       <div id="workspace">
-        <div id="canvas" class="canvas dots" tabindex="0" role="application" aria-label="Diagram canvas. Tab and Shift+Tab select shapes, Enter edits, arrows move, Delete removes, ? lists every key." aria-describedby="announce" hidden>
+        <div id="canvas" class="canvas" tabindex="0" role="application" aria-label="Diagram canvas. Tab and Shift+Tab select shapes, Enter edits, arrows move, Delete removes, ? lists every key." aria-describedby="announce" hidden>
           <div id="announce" class="sr-only" aria-live="polite"></div>
+          <canvas id="grid" aria-hidden="true"></canvas>
           <svg id="svg" xmlns="http://www.w3.org/2000/svg">
             <style id="diagram-css"></style>
             <g id="viewport"><g id="scene"></g><g id="overlay"></g></g>
