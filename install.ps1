@@ -44,8 +44,10 @@ try {
   }
 
   # Check it against the release's checksums.
-  $sums = (Invoke-WebRequest "$base/checksums.txt" -UseBasicParsing).Content
-  $line = ($sums -split "`n") | Where-Object { $_ -match "\s$([Regex]::Escape($file))\s*$" } | Select-Object -First 1
+  # Through a file: GitHub serves it as binary, so .Content would be bytes, not text.
+  $sums = Join-Path $tmp "checksums.txt"
+  Invoke-WebRequest "$base/checksums.txt" -OutFile $sums -UseBasicParsing
+  $line = Get-Content $sums | Where-Object { $_ -match "\s$([Regex]::Escape($file))\s*$" } | Select-Object -First 1
   if (-not $line) { Fail "no checksum for $file" }
   $expected = ($line -split "\s+")[0].ToLower()
   $actual = (Get-FileHash (Join-Path $tmp $file) -Algorithm SHA256).Hash.ToLower()
