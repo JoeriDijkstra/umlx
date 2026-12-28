@@ -8,9 +8,12 @@ import {exportPNG, exportSVG} from "./export.js"
 import {EDGE_KINDS, TYPES} from "./model.js"
 import {edgePreview, esc} from "./render.js"
 import {icon} from "./icons.js"
+import {holdForMenu} from "./touch.js"
 
 const $ = s => document.querySelector(s)
 const SAVE_DELAY = 350
+const DETAILS_WIDTH = 288 // of the details panel (app.css, .panel)
+const compact = matchMedia("(pointer: coarse), (max-width: 1000px)") // as in app.css
 
 const app = {
   files: [],
@@ -239,6 +242,8 @@ $("#tree").addEventListener("contextmenu", e => {
   treeMenu.style.top = `${Math.max(4, Math.min(e.clientY, innerHeight - height - 4))}px`
   treeMenu.querySelector(".menu-item")?.focus()
 })
+
+holdForMenu($("#tree"))
 
 const hideTreeMenu = () => treeMenu.matches(":popover-open") && treeMenu.hidePopover()
 document.addEventListener("pointerdown", e => !treeMenu.contains(e.target) && hideTreeMenu(), true)
@@ -513,7 +518,10 @@ const editor = new Editor(canvas, {
     setSaveState()
     if (app.writable) scheduleSave()
   },
-  onselect: ids => inspector.update(ids),
+  onselect: ids => {
+    inspector.update(ids)
+    followSelection()
+  },
   onhistory: (canUndo, canRedo) => {
     $("#undo").disabled = !canUndo
     $("#redo").disabled = !canRedo
@@ -521,6 +529,46 @@ const editor = new Editor(canvas, {
   onsave: () => flush(),
   onhelp: () => showHelp(),
 })
+// On a tablet or a narrow window (app.css, "Compact") the sidebar and the details panel
+// are out of the way until their button opens them; the details also come and go with
+// the selection.
+function toggleDrawer(name, open = !document.body.classList.contains(`${name}-open`)) {
+  document.body.classList.toggle(`${name}-open`, open)
+  $(`#${name}-toggle`).setAttribute("aria-expanded", open)
+}
+$("#nav-toggle").addEventListener("click", () => toggleDrawer("nav"))
+const details = {pinned: false, key: "", timer: null, pressed: new Set()}
+$("#details-toggle").addEventListener("click", () => {
+  clearTimeout(details.timer)
+  toggleDrawer("details")
+  details.pinned = document.body.classList.contains("details-open")
+})
+
+// Only once every finger is up: a panel sliding in during a drag would be in its way.
+function followSelection() {
+  const key = editor.doc ? [...editor.sel].join("\n") : ""
+  if (details.pressed.size || key === details.key) return
+  details.key = key
+  clearTimeout(details.timer)
+  if (!key) return void (details.pinned || toggleDrawer("details", false))
+  const show = () => {
+    toggleDrawer("details", true)
+    if (compact.matches) editor.makeRoom($("#inspector").offsetWidth)
+  }
+  // What the panel would cover may be tapped a second time, to edit it: wait for that.
+  if (compact.matches && editor.coveredBy(DETAILS_WIDTH)) details.timer = setTimeout(show, 460)
+  else toggleDrawer("details", true)
+}
+canvas.addEventListener("pointerdown", e => details.pressed.add(e.pointerId), true)
+for (const type of ["pointerup", "pointercancel"])
+  window.addEventListener(type, e => {
+    // After the editor's own listeners: letting go may still change the selection.
+    if (details.pressed.delete(e.pointerId)) setTimeout(followSelection)
+  })
+// The list closes by itself: on opening a diagram, or a press beside it.
+document.addEventListener("pointerdown", e => e.target.closest("#main") && !e.target.closest("#nav-toggle") && toggleDrawer("nav", false), true)
+document.addEventListener("keydown", e => e.key === "Escape" && toggleDrawer("nav", false))
+
 const inspector = new Inspector($("#inspector"), editor, app)
 const wizard = new Wizard($("#wizard"), app)
 
@@ -546,6 +594,8 @@ async function open(path, {keep = false} = {}) {
   if (location.hash.slice(1) !== encodeURI(data.path)) history.replaceState(null, "", `#${encodeURI(data.path)}`)
   document.title = `${editor.doc.name} · umlx`
   $("#welcome").hidden = true
+  document.body.classList.remove("no-diagram")
+  if (!keep) toggleDrawer("nav", false)
   $("#topbar").hidden = false
   canvas.hidden = false
   $("#inspector").hidden = false
@@ -567,6 +617,7 @@ function close() {
   history.replaceState(null, "", location.pathname)
   document.title = "umlx"
   $("#welcome").hidden = false
+  document.body.classList.add("no-diagram")
   $("#topbar").hidden = true
   canvas.hidden = true
   $("#inspector").hidden = true
@@ -833,6 +884,8 @@ function fillIcons() {
   for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, el.dataset.cls || "icon-sm")
   $("#new-diagram").innerHTML = `${icon("plus-micro", "icon-sm")} New diagram`
   $("#welcome-new").innerHTML = `${icon("plus-micro", "icon-sm")} New diagram`
+  $("#nav-toggle").innerHTML = icon("list-bullet", "icon-sm")
+  $("#details-toggle").innerHTML = icon("pencil-square", "icon-sm")
   $("#undo").innerHTML = icon("arrow-uturn-left", "icon-sm")
   $("#redo").innerHTML = icon("arrow-uturn-right", "icon-sm")
   $("#help").innerHTML = icon("question-mark-circle", "icon-sm")
