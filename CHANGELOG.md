@@ -6,13 +6,17 @@ All notable changes to umlx. The format follows
 ([schema v1](priv/static/schema/v1.json)) and the commands only change in a compatible way
 within a major version.
 
-## Unreleased
+## 1.1.0
 
 ### Added
 
 - `umlx verify [PATH...] [--json]`: checks diagram files against the JSON Schema, and for
   duplicate ids and connectors to shapes that don't exist. It says what is wrong and
   where, and exits with 1, for CI, git hooks and agents that write diagrams.
+
+### Fixed
+
+- The Windows install script stopped with "no checksum for umlx_…_windows_amd64.zip".
 
 ## 1.0.0
 
