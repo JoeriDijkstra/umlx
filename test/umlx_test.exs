@@ -304,6 +304,40 @@ defmodule UmlxTest do
                Jason.decode!(json(:get, "/api/wizard").resp_body)
     end
 
+    test "answers to an allowed host, and to no other" do
+      Application.put_env(:umlx, :allowed_hosts, ["pc.example.net"])
+      on_exit(fn -> Application.delete_env(:umlx, :allowed_hosts) end)
+
+      status = fn host, origin ->
+        conn = conn(:get, "/api/tree") |> Map.put(:host, host)
+        conn = if origin, do: put_req_header(conn, "origin", origin), else: conn
+        call(conn).status
+      end
+
+      assert status.("pc.example.net", nil) == 200
+      assert status.("PC.example.net", "https://pc.example.net") == 200
+      assert status.("localhost", nil) == 200
+      assert status.("pc.example.net", "https://evil.example") == 403
+      assert status.("pc.example.net", "null") == 403
+      assert status.("x.pc.example.net", nil) == 403
+      assert status.("evil.example", "https://pc.example.net") == 403
+    end
+
+    test "allowed hosts are plain names, or URLs pasted whole" do
+      assert Umlx.Router.allowed_host("PC.example.net") == {:ok, "pc.example.net"}
+      assert Umlx.Router.allowed_host("https://pc.example.net:443/x") == {:ok, "pc.example.net"}
+
+      for bad <- ["", "*", "*.example.net", "a b", "https://"],
+          do: assert(Umlx.Router.allowed_host(bad) == :error, bad)
+
+      err =
+        ExUnit.CaptureIO.capture_io(:stderr, fn ->
+          assert Umlx.CLI.main(["serve", "--allow-host", "*"]) == {:error, 1}
+        end)
+
+      assert err =~ "needs a host name"
+    end
+
     test "only answers local requests" do
       conn = conn(:get, "/api/tree") |> Map.put(:host, "evil.example") |> call()
       assert conn.status == 403

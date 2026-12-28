@@ -6,6 +6,8 @@ defmodule Umlx.Router do
   There are no accounts. The server binds to 127.0.0.1, and it only answers requests
   addressed to a local host name from a local page, so another website open in the
   same browser can't read or change the files (DNS rebinding, cross-site requests).
+  `umlx serve --allow-host` adds names to answer to, for a tunnel or private network that
+  passes its traffic to this port (`allowed_host/1`, the `:allowed_hosts` setting).
   """
 
   use Plug.Router
@@ -243,14 +245,38 @@ defmodule Umlx.Router do
     origin_ok =
       case get_req_header(conn, "origin") do
         [] -> true
-        [origin] -> URI.parse(origin).host in @local
+        [origin] -> known_host?(URI.parse(origin).host)
         _ -> false
       end
 
-    if conn.host in @local and origin_ok do
+    if known_host?(conn.host) and origin_ok do
       conn
     else
       conn |> send_resp(403, "umlx only answers local requests") |> halt()
+    end
+  end
+
+  defp known_host?(host) when is_binary(host) do
+    host = String.downcase(host)
+    host in @local or host in Application.get_env(:umlx, :allowed_hosts, [])
+  end
+
+  defp known_host?(_), do: false
+
+  @doc """
+  A host name for `:allowed_hosts`, from what someone typed: a bare name or a URL pasted
+  whole. Only exact names: no wildcards, so what umlx answers to is always spelled out.
+  """
+  def allowed_host(text) do
+    text = String.trim(text)
+    url = if String.contains?(text, "://"), do: text, else: "http://" <> text
+
+    with {:ok, %URI{host: host}} when is_binary(host) <- URI.new(url),
+         host = String.downcase(host),
+         true <- host =~ ~r/\A[a-z0-9]([a-z0-9.-]*[a-z0-9])?\z/ do
+      {:ok, host}
+    else
+      _ -> :error
     end
   end
 end

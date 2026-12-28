@@ -25,8 +25,28 @@ up in the sidebar, in any subfolder. Ctrl+C stops it.
 |---|---|
 | `-p`, `--port N` | Use port `N`. Without it umlx uses 4848, or the next free port after it |
 | `--no-open` | Don't open a browser |
+| `--allow-host NAME` | Also answer to this host name: see [From another device](#from-another-device). Repeat it for more names |
 
 The server only listens on `127.0.0.1` and has no login: see [Security](#security).
+
+### From another device
+
+To use the editor on a tablet or another computer, let a private network or a tunnel pass
+its traffic to umlx, and tell umlx the name it is reached by.
+
+With [Tailscale](https://tailscale.com) on both devices, only your own network can reach it:
+
+```sh
+tailscale serve --bg 4848
+umlx serve docs/diagrams --port 4848 --allow-host my-pc.my-tailnet.ts.net
+```
+
+Then open `https://my-pc.my-tailnet.ts.net` on the other device. Give the port, so umlx
+doesn't pick another when 4848 is taken.
+
+A public tunnel such as ngrok works the same way, with its host name. **Put a login in
+front of it** (ngrok has its own): umlx has none, so anyone who finds the address could
+read, change and delete your diagrams.
 
 ## new
 
@@ -151,7 +171,10 @@ Prints the JSON Schema of the `.uml.json` format; see [File format](file-format.
 `umlx serve` has no authentication, by design:
 
 - It listens on `127.0.0.1` only, so other machines can't reach it.
-- It only answers requests addressed to `localhost` and sent from its own pages, so other
-  websites open in your browser can't read or change your files (no DNS rebinding, no
-  cross-site requests).
+- `--allow-host` makes it answer to another name too. It still listens on `127.0.0.1`
+  only, so something on your machine has to pass the traffic on, and whoever can reach
+  that can change your files.
+- It only answers requests addressed to `localhost` (or an `--allow-host` name) and sent
+  from its own pages, so other websites open in your browser can't read or change your
+  files (no DNS rebinding, no cross-site requests).
 - Paths can't leave the served folder, and hidden files and folders are left alone.
