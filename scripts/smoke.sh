@@ -3,7 +3,7 @@
 #
 #   scripts/smoke.sh path/to/umlx VERSION
 #
-# Checks --version, new, list, schema, and serve (the editor page and the API). Used by
+# Checks --version, new, list, verify, schema, and serve (the editor page and the API). Used by
 # CI and the release workflow on Linux, macOS and Windows (Git Bash).
 set -euo pipefail
 
@@ -36,6 +36,11 @@ ls "$work/diagrams/nested/smoke-test.uml.json" > /dev/null || fail "new didn't w
 step "list"
 "$bin" list "$work/diagrams" | tee "$work/list.txt"
 grep -q "smoke-test" "$work/list.txt" || fail "list doesn't show the new diagram"
+
+step "verify"
+"$bin" verify "$work/diagrams" || fail "verify refused a diagram umlx made"
+echo '{"version": 1}' > "$work/broken.uml.json"
+if "$bin" verify "$work/broken.uml.json"; then fail "verify accepted a broken diagram"; fi
 
 step "schema"
 "$bin" schema > "$work/schema.json"

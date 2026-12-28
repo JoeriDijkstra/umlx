@@ -28,7 +28,7 @@ defmodule Umlx.MixProject do
       {:websock_adapter, "~> 0.5"},
       {:jason, "~> 1.4"},
       {:burrito, "~> 1.0"},
-      {:ex_json_schema, "~> 0.11", only: :test}
+      {:ex_json_schema, "~> 0.11"}
     ]
   end
 

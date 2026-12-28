@@ -27,10 +27,11 @@ defmodule Umlx.Diagrams do
   `[%{path, name, type, format, writable, mtime, size}]`.
   """
   def list(root \\ root()) do
-    root
-    |> walk("", 0)
-    |> Enum.sort_by(& &1.path)
+    root |> paths() |> Enum.map(&entry(root, &1)) |> Enum.reject(&is_nil/1)
   end
+
+  @doc "The path of every diagram file below the root, sorted, readable or not."
+  def paths(root \\ root()), do: root |> walk("", 0) |> Enum.sort()
 
   defp walk(root, rel, depth) when depth <= @max_depth do
     case File.ls(Path.join(root, rel)) do
@@ -42,7 +43,7 @@ defmodule Umlx.Diagrams do
           cond do
             String.starts_with?(name, ".") or name in @skip -> []
             File.dir?(full) -> walk(root, path, depth + 1)
-            Formats.diagram_file?(name) -> List.wrap(entry(root, path))
+            Formats.diagram_file?(name) -> [path]
             true -> []
           end
         end)

@@ -7,6 +7,7 @@
 | `umlx new NAME [options]` | Make a diagram directly |
 | `umlx list [DIR]` | List the diagrams in `DIR` |
 | `umlx export FILE... [options]` | Save diagrams as SVG or PNG images |
+| `umlx verify [PATH...]` | Check diagram files |
 | `umlx schema` | Print the [JSON Schema](file-format.md) of `.uml.json` files |
 | `umlx help` | Show help |
 | `umlx --version` | Show the version |
@@ -83,6 +84,63 @@ this works in GitHub Actions as it is:
 ```yaml
 - run: umlx export docs/diagrams/*.uml.json -o docs/images
 ```
+
+## verify
+
+```sh
+umlx verify                              # every diagram below the current folder
+umlx verify docs/diagrams orders.uml.json # a folder and a file
+umlx verify --json                       # the result as JSON
+```
+
+Checks that files are valid diagrams: the JSON itself, the [JSON Schema](file-format.md),
+that ids are unique, that connectors join shapes that exist, and that the messages of a
+sequence diagram run between participants. It only reads files, and needs no browser.
+
+```
+docs/orders.uml.json
+  nodes[1].kind (c2): "clas" is not allowed here (did you mean "class"?); use one of: class, interface, …
+  edges[0].to (e1): no node has the id "c9"
+
+Checked 4 diagrams: 2 problems in 1 file.
+```
+
+It exits with 0 when everything is valid and 1 when something isn't (or a file isn't
+there), so it works as a CI step or a git hook. A folder without diagrams is fine.
+
+With `--json` it prints one object, for scripts and agents:
+
+```json
+{
+  "ok": false,
+  "files": [
+    {
+      "path": "docs/orders.uml.json",
+      "ok": false,
+      "problems": [
+        {"code": "unknown_node", "path": "edges[0].to", "id": "e1", "message": "no node has the id \"c9\""}
+      ]
+    }
+  ]
+}
+```
+
+`path` is the place in the diagram (empty for the whole file) and `id` the shape or
+connector it is in, or `null`. An `invalid_json` problem also has a `line` and `column`.
+
+| Code | |
+|---|---|
+| `unreadable` | The file isn't there or can't be read |
+| `unknown_format` | The file name doesn't have a diagram's ending |
+| `invalid_json` | A JSON syntax error |
+| `missing_key`, `unknown_key` | A required key is missing, or a key isn't part of the format |
+| `wrong_type`, `bad_value` | A value of the wrong type, or one that isn't allowed |
+| `duplicate_id` | Two shapes or connectors with the same id |
+| `unknown_node` | A connector's `from` or `to` isn't the id of a node |
+| `not_a_participant` | A message to or from a note or fragment |
+
+An agent that writes diagrams can read `umlx schema` first, and run `umlx verify --json`
+on the file after each change until `ok` is `true`.
 
 ## schema
 
